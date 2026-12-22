@@ -1,290 +1,248 @@
-import { useEffect, useState } from "react";
-import { clearToken, memberApi, type AffiliateAccount, type Builder, type Me, type MemberSite, type Plan } from "../auth";
+import { useEffect, useRef, useState } from "react";
+import { clearToken, memberApi, type AffiliateAccount, type Builder, type Me, type MemberSite } from "../auth";
 import { clearBasket, getBasket, type BasketItem } from "../basket";
+import { SignupGuide } from "../components/SignupGuide";
+import { onImgError, thumb } from "../img";
+import { Mark } from "../Logo";
+import { Plans } from "./Plans";
 import { SiteEditor } from "./SiteEditor";
 import { SiteExport } from "./SiteExport";
-import { SignupGuide } from "../components/SignupGuide";
-
-const TIER_FEATURES: Record<string, string[]> = {
-  basic: ["네트워크 1개", "사이트 1개", "일일 신선도"],
-  pro: ["네트워크 3개", "사이트 5개", "12시간 신선도", "고급 분석"],
-  premium: ["전체 네트워크", "사이트 20개", "실시간 신선도", "고급 분석"],
-  vip: ["전체 네트워크", "무제한 사이트", "실시간", "우선 지원"],
-};
+import { kindOf } from "./kinds";
 
 const NETWORKS = [
-  { code: "opendata", name: "공개데이터(샌드박스)", param: "ref" },
   { code: "coupang_partners", name: "쿠팡 파트너스", param: "subId" },
   { code: "amazon_assoc", name: "Amazon", param: "tag" },
   { code: "cj_affiliate", name: "CJ Affiliate", param: "sid" },
   { code: "impact", name: "Impact", param: "subId1" },
   { code: "clickbank", name: "ClickBank", param: "tid" },
+  { code: "opendata", name: "연습용 샌드박스", param: "ref" },
 ];
 
-const KIND_EMOJI: Record<string, string> = {
-  shopping: "🛒", search: "🔍", general: "📄", enterprise: "🏢", mixed: "🧩", article: "📰",
-  deal: "⚡", ranking: "🏅", coupon: "🎟️", boutique: "🕊️", blog: "✍️", directory: "📊",
-  google_ads: "🅖",
-};
+const go = (id: string) => document.getElementById(id)?.scrollIntoView({
+  behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start",
+});
+const why = (e: unknown) => String(e instanceof Error ? e.message : e);
+type Note = { text: string; bad?: boolean; href?: string };
+
+/** 가게 이름을 정하고 세우는 창. 차감 포인트와 남는 포인트를 먼저 보여준다. */
+function BuildDialog({ b, points, basket, onClose, onBuild }: {
+  b: Builder; points: number; basket: number; onClose: () => void; onBuild: (title: string, useBasket: boolean) => Promise<void>;
+}) {
+  const dlg = useRef<HTMLDialogElement>(null), k = kindOf(b.kind);
+  const [title, setTitle] = useState(""), [use, setUse] = useState(basket > 0), [busy, setBusy] = useState(false);
+  useEffect(() => { const d = dlg.current; if (d && !d.open) d.showModal(); }, []);
+  return (
+    <dialog className="auth" ref={dlg} onClose={onClose} onClick={(e) => e.target === dlg.current && onClose()} aria-labelledby="build-title">
+      <div className="auth-side" style={{ background: k.ground }} aria-hidden="true"><img src={k.img} alt="" /></div>
+      <form onSubmit={async (e) => { e.preventDefault(); setBusy(true); await onBuild(title.trim(), use); setBusy(false); }}>
+        <button type="button" className="auth-x" onClick={onClose} aria-label="닫기">×</button>
+        <h2 id="build-title">{k.label} 가게 세우기</h2>
+        <p>{k.line}. 이름은 나중에 바꿀 수 있습니다.</p>
+        <label>가게 이름<input required autoFocus maxLength={60} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="예: 민지네 주방용품" /></label>
+        {basket > 0 && <label className="check"><input type="checkbox" checked={use} onChange={(e) => setUse(e.target.checked)} />담아 둔 상품 {basket}개로 진열하기</label>}
+        <dl className="build-sum">
+          <div><dt>사용 포인트</dt><dd>{b.point_cost.toLocaleString("ko-KR")}</dd></div>
+          <div><dt>남는 포인트</dt><dd>{(points - b.point_cost).toLocaleString("ko-KR")}</dd></div>
+        </dl>
+        <button className="btn btn-ink" disabled={busy || !title.trim()}>{busy ? "세우는 중…" : "가게 세우기"}</button>
+      </form>
+    </dialog>
+  );
+}
 
 export function MemberDashboard({ onLogout }: { onLogout: () => void }) {
   const [me, setMe] = useState<Me | null>(null);
   const [builders, setBuilders] = useState<Builder[]>([]);
   const [accounts, setAccounts] = useState<AffiliateAccount[]>([]);
-  const [sites, setSites] = useState<MemberSite[]>([]);
-  const [plans, setPlans] = useState<Plan[]>([]);
-  const [msg, setMsg] = useState<string | null>(null);
-
-  // 제휴 연결 폼
-  const [affNet, setAffNet] = useState("opendata");
+  const [sites, setSites] = useState<MemberSite[] | null>(null);
+  const [note, setNote] = useState<Note | null>(null);
+  const [affNet, setAffNet] = useState(NETWORKS[0].code);
   const [affCode, setAffCode] = useState("");
   const [basket, setBasket] = useState<BasketItem[]>(getBasket());
+  const [building, setBuilding] = useState<Builder | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [exportingId, setExportingId] = useState<number | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
-  const [previews, setPreviews] = useState<Record<string, string>>({});  // kind → 대표 사이트 slug
+  const [previews, setPreviews] = useState<Record<string, string>>({});
 
   const reload = () => {
     memberApi.me().then(setMe).catch(() => onLogout());
     memberApi.builders().then(setBuilders).catch(() => {});
     memberApi.affiliates().then(setAccounts).catch(() => {});
-    memberApi.sites().then(setSites).catch(() => {});
-    memberApi.plans().then(setPlans).catch(() => {});
+    memberApi.sites().then(setSites).catch(() => setSites([]));
   };
   useEffect(reload, []);
   useEffect(() => {
-    memberApi.showcase()
-      .then((rows) => setPreviews(Object.fromEntries(rows.map((r) => [r.kind, r.slug]))))
-      .catch(() => {});
+    memberApi.showcase().then((r) => setPreviews(Object.fromEntries(r.map((x) => [x.kind, x.slug])))).catch(() => {});
   }, []);
 
-  const connect = async () => {
+  const connect = async (e: React.FormEvent) => {
+    e.preventDefault();
     const net = NETWORKS.find((n) => n.code === affNet)!;
     try {
-      await memberApi.connectAffiliate({ network_code: affNet, tracking: { [net.param]: affCode } });
-      setMsg(`✅ ${net.name} 제휴코드 연결됨`); setAffCode(""); reload();
-    } catch (e) { setMsg("연결 실패: " + String(e instanceof Error ? e.message : e)); }
+      await memberApi.connectAffiliate({ network_code: affNet, tracking: { [net.param]: affCode.trim() } });
+      setNote({ text: `${net.name} 제휴코드를 연결했습니다.` }); setAffCode(""); reload();
+    } catch (x) { setNote({ text: `연결하지 못했습니다. ${why(x)}`, bad: true }); }
   };
 
-  const claim = async (b: Builder) => {
-    const title = prompt(`"${b.name}" 사이트 제목을 입력하세요`, `내 ${b.name}`);
-    if (!title) return;
-    const net = accounts[0]?.network_code;
+  const build = async (title: string, useBasket: boolean) => {
+    const b = building!, net = accounts[0]?.network_code, ids = basket.map((i) => i.id);
     try {
       const r = await memberApi.claim({
-        template_code: b.code, title,
-        affiliate_network_code: net,
-        filter: net ? { network: net } : {},
+        template_code: b.code, title, affiliate_network_code: net,
+        filter: useBasket && ids.length ? { offer_ids: ids } : net ? { network: net } : {},
       });
-      setMsg(`✅ "${title}" 생성! (${r.points_spent}P 차감, 잔액 ${r.balance}P) → /site/${r.slug}`);
-      reload();
-    } catch (e) { setMsg("클레임 실패: " + String(e instanceof Error ? e.message : e)); }
+      if (useBasket && ids.length) { clearBasket(); setBasket([]); }
+      setBuilding(null);
+      setNote({ text: `"${title}" 가게를 세웠습니다. ${r.points_spent.toLocaleString("ko-KR")}포인트를 썼습니다.`, href: `/site/${encodeURIComponent(r.slug)}` });
+      reload(); go("top");
+    } catch (x) { setBuilding(null); setNote({ text: `가게를 세우지 못했습니다. ${why(x)}`, bad: true }); }
   };
 
-  const createFromBasket = async (b: Builder) => {
-    const ids = basket.map((i) => i.id);
-    if (ids.length === 0) return;
-    const net = accounts[0]?.network_code;
+  const subscribe = async (code: string) => {
     try {
-      const r = await memberApi.claim({
-        template_code: b.code, title: `담아둔 상품 ${ids.length}개`,
-        affiliate_network_code: net, filter: { offer_ids: ids },
-      });
-      clearBasket(); setBasket([]);
-      setMsg(`✅ 담아둔 ${ids.length}개 상품으로 "${b.name}" 생성! (${r.points_spent}P 차감) → /site/${r.slug}`);
-      reload();
-    } catch (e) { setMsg("생성 실패: " + String(e instanceof Error ? e.message : e)); }
+      const r = await memberApi.subscribe(code);
+      setNote({ text: `${code.toUpperCase()} 구독을 시작했습니다. 이제 ${r.points.toLocaleString("ko-KR")}포인트가 있습니다.` });
+      reload(); go("build");
+    } catch (x) { setNote({ text: `구독하지 못했습니다. ${why(x)}`, bad: true }); }
   };
 
-  const goSubscribe = () => {
-    setMsg("빌더를 만들려면 먼저 구독하세요. 구독하면 포인트가 지급됩니다.");
-    document.getElementById("subscribe")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const copy = async (text: string, what: string) => {
+    try { await navigator.clipboard.writeText(text); setNote({ text: `${what}를 복사했습니다.` }); }
+    catch { setNote({ text: "복사하지 못했습니다. 주소를 직접 선택해 복사해 주세요.", bad: true }); }
   };
 
-  const subscribe = async (planCode: string) => {
-    try {
-      const r = await memberApi.subscribe(planCode);
-      setMsg(`✅ ${planCode.toUpperCase()} 구독 완료! ${r.points.toLocaleString()}P 적립 — 이제 빌더를 만드세요.`);
-      reload();
-    } catch (e) { setMsg("구독 실패: " + String(e instanceof Error ? e.message : e)); }
-  };
-
-  const logout = () => { clearToken(); onLogout(); };
+  const points = me?.points ?? 0;
+  const list = sites ?? [];
+  const refUrl = me?.referral_code ? `${location.origin}/?auth=signup&ref=${me.referral_code}` : "";
+  const visits = list.reduce((n, s) => n + s.views, 0);
+  const steps = [
+    { done: accounts.length > 0, t: "제휴코드 연결", d: "수수료를 받을 내 코드를 등록합니다", id: "code" },
+    { done: list.length > 0, t: "가게 세우기", d: "13가지 중 하나를 고릅니다", id: "build" },
+    { done: visits > 0, t: "주소 알리기", d: "SNS나 블로그에 가게 주소를 올립니다", id: "shops" },
+  ];
+  const next = steps.findIndex((s) => !s.done);
 
   return (
-    <div className="app">
-      <div className="header">
-        <div className="logo">◆</div>
-        <h1>내 대시보드</h1>
-        <span className="sub">{me?.email}</span>
-        <div style={{ marginLeft: "auto", display: "flex", gap: 10, alignItems: "center" }}>
-          <span className="points-pill">💎 {me?.points?.toLocaleString() ?? "—"} P</span>
-          <span className="tier-pill">{me?.tier?.toUpperCase()}</span>
-          <button className="reset-btn" onClick={logout}>로그아웃</button>
+    <div className="dash" id="top">
+      <header className="dash-top">
+        <a className="ld-brand" href="/"><Mark size={26} />TBURN.CLICK</a>
+        <nav aria-label="대시보드 메뉴"><a href="#shops">내 가게</a><a href="#build">가게 세우기</a><a href="#code">제휴코드</a><a href="#plans">구독</a></nav>
+        <div className="dash-me">
+          <span><b>{me ? points.toLocaleString("ko-KR") : "–"}</b> 포인트</span>
+          <button onClick={() => { clearToken(); onLogout(); }}>로그아웃</button>
         </div>
-      </div>
+      </header>
 
-      {msg && <div className="mem-msg">{msg}</div>}
-
-      {/* 리퍼럴(추천 커미션) */}
-      {me?.referral_code && (
-        <div className="ref-card">
-          <div className="ref-info">
-            <div>🎁 <b>추천 커미션</b> — 내 사이트 방문자가 가입하면 포인트를 받습니다</div>
-            <div className="ref-stat">추천 가입 <b>{me.referral_count}</b>명 · 획득 <b>{me.referral_points.toLocaleString()}</b>P</div>
-          </div>
-          <div className="ref-link">
-            <span className="ref-code">{me.referral_code}</span>
-            <input readOnly value={`${location.origin}/?auth=signup&ref=${me.referral_code}`} />
-            <button className="btn-primary" onClick={() => {
-              navigator.clipboard?.writeText(`${location.origin}/?auth=signup&ref=${me.referral_code}`);
-              setMsg("✅ 추천 링크가 복사되었습니다");
-            }}>링크 복사</button>
-          </div>
-        </div>
-      )}
-
-      {/* 담아둔 상품 자동 반영 */}
-      {basket.length > 0 && (
-        <div className="basket-banner">
-          <div>🛒 가입 전 담아둔 상품 <b>{basket.length}개</b>가 있습니다. 빌더를 선택해 바로 사이트로 만드세요.</div>
-          <div className="basket-thumbs">
-            {basket.slice(0, 6).map((i) => i.thumbnail_url
-              ? <img key={i.id} src={i.thumbnail_url} alt="" />
-              : <div key={i.id} className="basket-ph" />)}
-            {basket.length > 6 && <span className="muted">+{basket.length - 6}</span>}
-          </div>
-          <div className="basket-actions">
-            {builders.filter((b) => ["shopping_grid", "search_portal", "general_basic"].includes(b.code)).map((b) => (
-              <button key={b.id} className="btn-primary" disabled={(me?.points ?? 0) < b.point_cost}
-                      onClick={() => createFromBasket(b)}>
-                {b.name} ({b.point_cost}P)
-              </button>
-            ))}
-            <button className="reset-btn" onClick={() => { clearBasket(); setBasket([]); }}>비우기</button>
-          </div>
-        </div>
-      )}
-
-      {/* 1) 제휴 계정 연결 */}
-      <section className="mem-card">
-        <div className="mem-card-head">
-          <h3>① 내 제휴 API 계정 연결</h3>
-          <button className="guide-btn" onClick={() => setGuideOpen(true)} title="제휴 네트워크 가입 가이드">
-            <span className="guide-btn-ico">📋</span> 제휴사이트 가입 가이드
-          </button>
-        </div>
-        <p className="muted" style={{ fontSize: 13 }}>아직 제휴사이트 계정이 없다면 <b>가입 가이드</b>로 먼저 가입한 뒤, 발급받은 트래킹 코드를 연결하세요. 연결하면 사이트 링크에 자동 주입되어 <b>내 수익</b>이 됩니다.</p>
-        <div className="mem-form">
-          <select value={affNet} onChange={(e) => setAffNet(e.target.value)}>
-            {NETWORKS.map((n) => <option key={n.code} value={n.code}>{n.name} ({n.param})</option>)}
-          </select>
-          <input placeholder="내 트래킹 코드 (예: myseller-20)" value={affCode} onChange={(e) => setAffCode(e.target.value)} />
-          <button className="btn-primary" onClick={connect} disabled={!affCode}>연결</button>
-        </div>
-        <div className="chips" style={{ marginTop: 10 }}>
-          {accounts.map((a) => (
-            <span className="chip chip-on" key={a.id}>{a.network_name}: {Object.values(a.tracking)[0]}</span>
-          ))}
-          {accounts.length === 0 && <span className="muted" style={{ fontSize: 12 }}>연결된 계정 없음</span>}
-        </div>
-      </section>
-
-      {/* 2) 빌더 갤러리 */}
-      <section className="mem-card">
-        <h3>② 빌더 선택 (미리보기 · 포인트로 구매)</h3>
-        <p className="muted" style={{ fontSize: 13 }}>각 빌더의 실제 사이트 미리보기입니다. 썸네일을 누르면 새 탭에서 전체 화면으로 열립니다.</p>
-        <div className="builder-grid">
-          {builders.map((b) => {
-            const slug = previews[b.kind];
-            const url = slug ? `/site/${encodeURIComponent(slug)}` : null;
-            return (
-            <div className="builder-card" key={b.id}>
-              {url ? (
-                <a className="builder-preview" href={url} target="_blank" rel="noreferrer" title="실제 사이트 미리보기">
-                  <iframe src={url} title={b.name} loading="lazy" scrolling="no" tabIndex={-1} />
-                  <span className="builder-preview-badge">{KIND_EMOJI[b.kind] ?? "🧱"} 미리보기 →</span>
-                </a>
-              ) : (
-                <div className="builder-preview builder-preview-empty"><span>{KIND_EMOJI[b.kind] ?? "🧱"}</span></div>
-              )}
-              <div className="builder-top">
-                <span className="builder-name">{b.name}</span>
-                <span className="builder-cost">💎 {b.point_cost}P</span>
-              </div>
-              <div className="builder-desc">{b.description}</div>
-              <div className="builder-complexity">복잡도 {"★".repeat(b.complexity)}</div>
-              {(me?.points ?? 0) < b.point_cost ? (
-                <button className="btn-primary" onClick={goSubscribe}>구독하고 만들기 →</button>
-              ) : (
-                <button className="btn-primary" onClick={() => claim(b)}>이 빌더로 만들기</button>
-              )}
-            </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* 3) 내 사이트 */}
-      <section className="mem-card">
-        <h3>③ 내 사이트</h3>
-        {sites.length === 0 ? (
-          <p className="muted" style={{ fontSize: 13 }}>아직 만든 사이트가 없습니다. 위에서 빌더를 선택하세요.</p>
-        ) : (
-          <div className="table-wrap">
-            <table className="offers-table">
-              <thead><tr><th>사이트</th><th>빌더</th><th className="num">조회</th><th className="num">차감P</th><th>공개 링크</th><th></th></tr></thead>
-              <tbody>
-                {sites.map((s) => (
-                  <tr key={s.id}>
-                    <td>{KIND_EMOJI[s.kind]} {s.title}</td>
-                    <td className="muted">{s.builder_name}</td>
-                    <td className="num">{s.views}</td>
-                    <td className="num">{s.points_spent}</td>
-                    <td><a href={`/site/${s.slug}`} target="_blank" rel="noreferrer">/site/{s.slug} ↗</a></td>
-                    <td style={{ whiteSpace: "nowrap" }}>
-                      <button className="edit-btn" onClick={() => setEditingId(s.id)}>✎ 수정</button>
-                      <button className="edit-btn" onClick={() => setExportingId(s.id)} style={{ marginLeft: 6 }}>⟨/⟩ 코드</button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      <div className="wrap">
+        {note && (
+          <div className={`note ${note.bad ? "note-bad" : ""}`} role="status">
+            <span>{note.text}</span>
+            {note.href && <a href={note.href} target="_blank" rel="noreferrer">가게 열어 보기</a>}
+            <button onClick={() => setNote(null)} aria-label="알림 닫기">×</button>
           </div>
         )}
-      </section>
 
-      {/* 4) 구독 등급 */}
-      <section className="mem-card" id="subscribe">
-        <h3>④ 구독 등급 — 빌더 제작은 구독으로</h3>
-        <p className="muted" style={{ fontSize: 13 }}>가입은 무료입니다. 빌더를 만들려면 구독하세요. 등급이 높을수록 더 많은 월 포인트와 사이트 한도를 받습니다.</p>
-        <div className="pricing" style={{ marginTop: 12 }}>
-          {plans.map((p) => {
-            const current = me?.tier === p.tier;
-            return (
-              <div className={`price-card ${current ? "featured" : ""}`} key={p.code}>
-                {current && <div className="price-badge">현재 이용 중</div>}
-                <div className="price-tier">{p.display_name}</div>
-                <div className="price-amt">${p.price_monthly_usd}<small>/월</small></div>
-                <div className="price-points">💎 {p.monthly_points.toLocaleString()} P/월</div>
-                <ul>{(TIER_FEATURES[p.tier] ?? []).map((f) => <li key={f}>✓ {f}</li>)}</ul>
-                <button disabled={current} onClick={() => subscribe(p.code)}
-                        style={current ? { opacity: 0.5 } : undefined}>
-                  {current ? "이용 중" : "이 등급으로 구독"}
-                </button>
-              </div>
-            );
-          })}
+        <section className="dash-hi">
+          <div>
+            <h1>{me?.display_name ?? me?.email ?? ""}{me ? "님, " : ""}{next < 0 ? "가게가 잘 돌아가고 있습니다." : next === 0 ? "먼저 제휴코드를 연결하세요." : next === 1 ? "첫 가게를 세울 차례입니다." : "이제 가게 주소를 알려 보세요."}</h1>
+            <ol>
+              {steps.map((s, i) => (
+                <li key={s.id} className={s.done ? "done" : i === next ? "now" : ""}>
+                  <button onClick={() => go(s.id)}><i aria-hidden="true">{s.done ? "✓" : i + 1}</i><b>{s.t}</b><span>{s.done ? "완료" : s.d}</span></button>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <img src={kindOf(list[0]?.kind ?? "shopping").img} alt="" />
+        </section>
+
+        {basket.length > 0 && (
+          <section className="dash-basket">
+            <div className="dash-thumbs">{basket.slice(0, 5).map((i) => <img key={i.id} src={thumb(i.thumbnail_url)} onError={onImgError} alt="" />)}</div>
+            <p><b>담아 둔 상품 {basket.length}개</b>가게를 세울 때 이 상품들로 바로 진열할 수 있습니다.</p>
+            <button className="btn btn-ink" onClick={() => go("build")}>가게 고르기</button>
+            <button className="link" onClick={() => { clearBasket(); setBasket([]); }}>모두 비우기</button>
+          </section>
+        )}
+
+        <section className="dash-sec" id="shops">
+          <div className="dash-sechead"><h2>내 가게</h2>{list.length > 0 && <p>{list.length}채 운영 중, 지금까지 {visits.toLocaleString("ko-KR")}번 방문했습니다.</p>}</div>
+          {sites && list.length === 0 && (
+            <div className="dash-empty"><p>아직 세운 가게가 없습니다.</p><button className="btn btn-ink" onClick={() => go("build")}>첫 가게 세우기</button></div>
+          )}
+          <ul className="myshops">
+            {list.map((s) => {
+              const k = kindOf(s.kind), url = `/site/${encodeURIComponent(s.slug)}`;
+              return (
+                <li key={s.id}>
+                  <div className="myshop-img" style={{ background: k.ground }}><img src={k.img} alt="" /></div>
+                  <div className="myshop-body">
+                    <h3><a href={url} target="_blank" rel="noreferrer">{s.title}</a></h3>
+                    <p>{k.label}</p>
+                    <dl><div><dt>방문</dt><dd>{s.views.toLocaleString("ko-KR")}</dd></div><div><dt>클릭</dt><dd>{s.clicks.toLocaleString("ko-KR")}</dd></div></dl>
+                    <div className="myshop-act">
+                      <button className="btn btn-line" onClick={() => setEditingId(s.id)}>꾸미기</button>
+                      <button className="btn btn-line" onClick={() => copy(location.origin + url, "가게 주소")}>주소 복사</button>
+                      <button className="btn btn-line" onClick={() => setExportingId(s.id)}>코드 내려받기</button>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        <section className="dash-sec" id="build">
+          <div className="dash-sechead"><h2>가게 세우기</h2><p>지금 {points.toLocaleString("ko-KR")}포인트가 있습니다.</p></div>
+          <ul className="lots">
+            {builders.map((b) => {
+              const k = kindOf(b.kind), short = points < b.point_cost;
+              return (
+                <li key={b.id}>
+                  <div className="lot-img" style={{ background: k.ground }}><img src={k.img} alt="" loading="lazy" /></div>
+                  <div className="lot-name"><h3>{k.label}</h3><span>{b.point_cost}P</span></div>
+                  <p>{k.line}</p>
+                  <div className="lot-act">
+                    <button className={`btn ${short ? "btn-line" : "btn-ink"}`} onClick={() => (short ? go("plans") : setBuilding(b))}>{short ? "구독하고 세우기" : "세우기"}</button>
+                    {previews[b.kind] && <a href={`/site/${encodeURIComponent(previews[b.kind])}`} target="_blank" rel="noreferrer">예시 보기</a>}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        <div className="dash-two">
+          <section className="dash-sec" id="code">
+            <div className="dash-sechead"><h2>제휴코드</h2></div>
+            <p>네트워크에서 받은 코드를 등록하면 해당 상품 링크에 자동으로 붙습니다.</p>
+            <form className="code-form" onSubmit={connect}>
+              <label>네트워크<select value={affNet} onChange={(e) => setAffNet(e.target.value)}>{NETWORKS.map((n) => <option key={n.code} value={n.code}>{n.name}</option>)}</select></label>
+              <label>내 코드<input value={affCode} onChange={(e) => setAffCode(e.target.value)} placeholder="예: myshop-20" spellCheck={false} autoComplete="off" /></label>
+              <button className="btn btn-ink" disabled={!affCode.trim()}>연결</button>
+            </form>
+            {accounts.length > 0 && <ul className="codes">{accounts.map((a) => <li key={a.id}><b>{a.network_name}</b><code>{Object.values(a.tracking)[0]}</code></li>)}</ul>}
+            <button className="link" onClick={() => setGuideOpen(true)}>아직 코드가 없다면, 네트워크 가입 방법 보기</button>
+          </section>
+          {me?.referral_code && (
+            <section className="dash-sec dash-ref">
+              <div className="dash-sechead"><h2>추천 링크</h2></div>
+              <p>이 주소로 가입한 사람이 구독하면 포인트를 받습니다. 지금까지 {me.referral_count}명이 가입했고 {me.referral_points.toLocaleString("ko-KR")}포인트를 받았습니다.</p>
+              <div className="ref-row"><input readOnly value={refUrl} aria-label="추천 링크" onFocus={(e) => e.target.select()} /><button className="btn btn-ink" onClick={() => copy(refUrl, "추천 링크")}>복사</button></div>
+            </section>
+          )}
         </div>
-      </section>
 
-      {editingId !== null && (
-        <SiteEditor siteId={editingId} onClose={() => setEditingId(null)}
-                    onSaved={reload} />
-      )}
-      {exportingId !== null && (
-        <SiteExport siteId={exportingId} onClose={() => setExportingId(null)} />
-      )}
+        <section className="dash-sec" id="plans">
+          <div className="dash-sechead"><h2>구독</h2><p>포인트로 가게를 세웁니다. 등급이 높을수록 더 많이 받습니다.</p></div>
+          <Plans current={me?.tier} onPick={subscribe} cta="이 등급으로 구독" />
+        </section>
+      </div>
+
+      {building && <BuildDialog b={building} points={points} basket={basket.length} onClose={() => setBuilding(null)} onBuild={build} />}
+      {editingId !== null && <SiteEditor siteId={editingId} onClose={() => setEditingId(null)} onSaved={reload} />}
+      {exportingId !== null && <SiteExport siteId={exportingId} onClose={() => setExportingId(null)} />}
       {guideOpen && <SignupGuide onClose={() => setGuideOpen(false)} />}
     </div>
   );

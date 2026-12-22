@@ -3,8 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { memberApi, type NetworkCatalog, type NetworkInfo } from "../auth";
 
 const INTEGRATION_BADGE: Record<string, { label: string; cls: string }> = {
-  api: { label: "🟢 API 자동연동", cls: "gnet-b-api" },
-  manual: { label: "📋 가이드·수동", cls: "gnet-b-manual" },
+  api: { label: "API 자동연동", cls: "gnet-b-api" },
+  manual: { label: "가이드·수동", cls: "gnet-b-manual" },
 };
 const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   active: { label: "이용가능", cls: "gnet-s-active" },
@@ -12,7 +12,7 @@ const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
 };
 // 데이터 추출 요구사항
 const EXTRACT_LABEL: Record<string, string> = {
-  keyless: "🟢 가입·키 불필요", api: "🔑 가입 + API 키", feed: "📄 가입 + 상품피드/API", manual: "✍ 가입 후 링크 수동",
+  keyless: "가입·키 불필요", api: "가입 + API 키", feed: "가입 + 상품피드/API", manual: "가입 후 링크 수동",
 };
 
 export function SignupGuide({ onClose }: { onClose: () => void }) {
@@ -50,13 +50,13 @@ export function SignupGuide({ onClose }: { onClose: () => void }) {
           {/* 데이터 추출 요구사항 요약 */}
           {data && (
             <div className="gnet-summary">
-              <h3>📊 데이터 추출 요구사항 한눈에</h3>
+              <h3>데이터 추출 요구사항 한눈에</h3>
               <div className="gnet-sum-grid">
-                <div><b>{data.extraction_summary.connector_ready}</b><span>⚡ 커넥터 구현<br/>(키만 입력→라이브)</span></div>
-                <div><b>{data.extraction_summary.api}</b><span>🔑 가입 + API 키</span></div>
-                <div><b>{data.extraction_summary.feed}</b><span>📄 가입 + 상품피드</span></div>
-                <div><b>{data.extraction_summary.manual}</b><span>✍ 가입 후 링크 수동</span></div>
-                <div><b>{data.extraction_summary.keyless_sources}</b><span>🟢 키리스 실원천<br/>(가입·키 불필요)</span></div>
+                <div><b>{data.extraction_summary.connector_ready}</b><span>커넥터 구현<br/>(키만 입력→라이브)</span></div>
+                <div><b>{data.extraction_summary.api}</b><span>가입 + API 키</span></div>
+                <div><b>{data.extraction_summary.feed}</b><span>가입 + 상품피드</span></div>
+                <div><b>{data.extraction_summary.manual}</b><span>가입 후 링크 수동</span></div>
+                <div><b>{data.extraction_summary.keyless_sources}</b><span>키리스 실원천<br/>(가입·키 불필요)</span></div>
               </div>
               <p className="muted" style={{ fontSize: 12.5, margin: "8px 0 0" }}>
                 <b>핵심:</b> 제휴 네트워크는 <b>가입만으로 상품 데이터를 추출할 수 없습니다.</b> 가입은 필수 전제이고,
@@ -69,7 +69,7 @@ export function SignupGuide({ onClose }: { onClose: () => void }) {
           {/* 공통 주의사항 */}
           {data && (
             <div className="guide-common">
-              <h3>⚠️ 공통 주의사항 (먼저 읽으세요)</h3>
+              <h3>공통 주의사항 (먼저 읽으세요)</h3>
               <ul>{data.common_cautions.map((c, i) => <li key={i}>{c}</li>)}</ul>
             </div>
           )}
@@ -91,16 +91,16 @@ export function SignupGuide({ onClose }: { onClose: () => void }) {
               return (
               <div className="guide-card" key={n.slug}>
                 <div className="guide-card-head">
-                  <span className="guide-emoji">{n.emoji}</span>
+                  <span className="guide-emoji">{n.name.replace(/[^\p{L}]/gu, "").slice(0, 1)}</span>
                   <div>
                     <div className="guide-name">{n.name}</div>
-                    <div className="muted" style={{ fontSize: 12 }}>{n.region} · {n.category}</div>
+                    <div className="muted" style={{ fontSize: 12 }}>{n.region.replace(/^[^\p{L}]+/u, "")} · {n.category}</div>
                   </div>
                 </div>
                 <div className="gnet-badges">
                   <span className={`gnet-badge ${ib.cls}`}>{ib.label}</span>
                   <span className={`gnet-badge ${sb.cls}`}>{sb.label}</span>
-                  {n.extraction.connector_ready && <span className="gnet-badge gnet-b-ready">⚡ 커넥터 준비됨</span>}
+                  {n.extraction.connector_ready && <span className="gnet-badge gnet-b-ready">커넥터 준비됨</span>}
                 </div>
                 <p className="guide-tagline">{n.tagline}</p>
                 <div className="gnet-extract">
@@ -124,7 +124,7 @@ export function SignupGuide({ onClose }: { onClose: () => void }) {
                   <a className="guide-cta" href={n.signup_url} target="_blank" rel="noreferrer noopener">가입 페이지 열기 ↗</a>
                   {n.referral_url && (
                     <a className="gnet-ref" href={n.referral_url} target="_blank" rel="noreferrer noopener"
-                       title="공개 레퍼럴/초대 링크">🎁 레퍼럴 링크</a>
+                       title="공개 레퍼럴/초대 링크">레퍼럴 링크</a>
                   )}
                 </div>
               </div>

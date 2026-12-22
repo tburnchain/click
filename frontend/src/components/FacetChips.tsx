@@ -1,8 +1,8 @@
 import type { Facet } from "../types";
 
 const SEG_LABEL: Record<string, string> = {
-  goldmine: "🟢 금맥", rising: "🔵 신흥", cashcow: "🟡 안정",
-  saturated: "🟠 포화", avoid: "🔴 회피",
+  goldmine: "금맥", rising: "신흥", cashcow: "안정",
+  saturated: "포화", avoid: "회피",
 };
 
 interface Props {

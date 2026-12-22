@@ -44,7 +44,7 @@ export function SiteExport({ siteId, onClose }: { siteId: number; onClose: () =>
       a.href = URL.createObjectURL(blob);
       a.download = `${data?.slug ?? "site"}.zip`; a.click();
       URL.revokeObjectURL(a.href);
-      setMsg("✅ 배포 번들(zip) 다운로드 완료");
+      setMsg("배포 번들(zip) 다운로드 완료");
     } catch (e) { setMsg("실패: " + String(e instanceof Error ? e.message : e)); }
     finally { setZipping(false); }
   };
@@ -87,7 +87,7 @@ export function SiteExport({ siteId, onClose }: { siteId: number; onClose: () =>
           {data && (
             <>
               <aside className="export-side">
-                <div className="export-badge">✅ SEO·AEO {applied}/{SEO_LABELS.length} 적용</div>
+                <div className="export-badge">SEO·AEO {applied}/{SEO_LABELS.length} 적용</div>
                 <ul className="export-checks">
                   {SEO_LABELS.map(([k, label]) => (
                     <li key={k} className={seo[k] === true ? "on" : ""}>
@@ -96,10 +96,10 @@ export function SiteExport({ siteId, onClose }: { siteId: number; onClose: () =>
                   ))}
                 </ul>
                 <div className="export-note">
-                  🤖 AI 검색 허용: {(seo.ai_crawlers_allowed as string[] | undefined)?.join(", ") ?? "-"}
+                  AI 검색 허용: {(seo.ai_crawlers_allowed as string[] | undefined)?.join(", ") ?? "-"}
                 </div>
                 <div className="export-note">
-                  📄 총 {String(seo.total_pages ?? data.product_count + 1)}페이지 (메인 + 상품 상세 {data.product_count})
+                  총 {String(seo.total_pages ?? data.product_count + 1)}페이지 (메인 + 상품 상세 {data.product_count})
                   · 가격표기 {String(seo.products_with_price ?? 0)}개
                 </div>
 
@@ -109,7 +109,7 @@ export function SiteExport({ siteId, onClose }: { siteId: number; onClose: () =>
                 <div className="export-hint">canonical·sitemap·robots에 반영됩니다. 비우면 나중에 README 안내대로 교체.</div>
 
                 <button className="editor-save export-zip" onClick={downloadZip} disabled={zipping}>
-                  {zipping ? "번들 생성 중…" : "📦 배포 번들(zip) 다운로드"}
+                  {zipping ? "번들 생성 중…" : "배포 번들(zip) 다운로드"}
                 </button>
                 <div className="export-hint">Netlify·Vercel·GitHub Pages 배포 가이드(README) 포함</div>
                 <button className="export-plain" onClick={downloadAll}>개별 파일만 다운로드</button>

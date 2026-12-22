@@ -30,6 +30,17 @@ export function Symbol({ size = 28, className }: Props) {
   );
 }
 
+/** 배지 없는 심볼 — 색 배경 위에 얹을 때 쓴다. */
+export function Mark({ size = 28 }: { size?: number }) {
+  return (
+    <svg viewBox="13 6 44 50" height={size} width={size * 0.88} aria-hidden="true">
+      <path d="M18 11 L18 46.2 L26.8 37.4 L33.4 52.8 L37.8 50.6 L31.2 35.2 L42.2 35.2 Z" fill="currentColor" strokeLinejoin="round" stroke="currentColor" strokeWidth="2.4" />
+      <path d="M46.5 12.5 C49.6 15.1 51 17.9 50.2 20.8 C49.6 23 47.9 24.4 45.4 24.7 C47.2 22.3 46.9 20.2 44.6 18.3 C44.9 20.6 44.1 22 42.2 22.6 C41.3 20 41.8 17.6 43.6 15.4 C44.6 14.2 45.6 13.2 46.5 12.5 Z" fill="#ffb21f" />
+      <circle cx="52.5" cy="29.5" r="2.4" fill="#ffb21f" />
+    </svg>
+  );
+}
+
 /** 심볼 + 워드마크. dark 는 어두운 배경용(.click 강조색만 밝게). */
 export function Logo({ size = 28, dark = false }: { size?: number; dark?: boolean }) {
   return (

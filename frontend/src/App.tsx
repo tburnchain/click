@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "./api";
-import { Symbol } from "./Logo";
+import { Mark } from "./Logo";
 import type { Category, Facet, Filters, Network, Offer, Opportunity, Summary } from "./types";
 import { KpiStrip } from "./components/KpiStrip";
 import { FilterBar } from "./components/FilterBar";
@@ -62,21 +62,18 @@ export function App() {
   const showFilters = tab === "offers" || tab === "rankings";
 
   return (
+    <>
+    <header className="dash-top">
+      <a className="ld-brand" href="/"><Mark size={26} />TBURN.CLICK</a>
+      <span className="ex-title">상품 분석 도구</span>
+      <button className="ex-guide" onClick={() => setGuideOpen(true)}>네트워크 가입 방법</button>
+    </header>
     <div className="app">
-      <div className="header">
-        <Symbol size={30} />
-        <h1>TBURN<span className="brand-dot">.CLICK</span></h1>
-        <span className="sub">글로벌 제휴마케팅 데이터 대시보드 · 어떤 상품을 밀지 10초 안에 결정</span>
-        <button className="guide-btn" onClick={() => setGuideOpen(true)} title="제휴 네트워크 가입 가이드">
-          <span className="guide-btn-ico">📋</span> 가입 가이드
-        </button>
-      </div>
-
       <KpiStrip summary={summary} />
 
       <div className="tabs">
         {([["offers", "상품 탐색"], ["rankings", "수익성 랭킹"], ["map", "기회 지도"], ["alerts", "기회 알림"], ["crawl", "크롤링 관리"]] as [Tab, string][]).map(([t, label]) => (
-          <div key={t} className={`tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>{label}</div>
+          <button key={t} className={`tab ${tab === t ? "active" : ""}`} aria-pressed={tab === t} onClick={() => setTab(t)}>{label}</button>
         ))}
       </div>
 
@@ -115,5 +112,6 @@ export function App() {
       <DetailDrawer offer={selected} onClose={() => setSelected(null)} />
       {guideOpen && <SignupGuide onClose={() => setGuideOpen(false)} />}
     </div>
+    </>
   );
 }

@@ -25,7 +25,7 @@ export function FilterBar({ filters, networks, categories, onChange }: Props) {
   return (
     <div className="filterbar">
       <div className="search-wrap">
-        <span className="search-ico">🔍</span>
+        <svg className="search-ico" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" /><path d="M13 13l5 5" strokeLinecap="round" /></svg>
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="상품명 실시간 검색…" />
         {q && <button className="search-clear" onClick={() => setQ("")}>✕</button>}
       </div>

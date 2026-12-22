@@ -172,6 +172,20 @@ def test_postback_endpoint_never_500s(monkeypatch):
         assert r.json()["ok"] is False
 
 
+def test_direct_conversion_requires_key(monkeypatch):
+    """전환 직접 등록은 금액·승인 상태를 그대로 믿으므로 인증 없이는 거부한다."""
+    from fastapi.testclient import TestClient
+
+    from gamdap.api import auth
+    from gamdap.api.routers import growth as gr
+
+    monkeypatch.setattr(auth, "gate_enabled", lambda: True)
+    client = TestClient(_app_with(gr))
+    r = client.post("/api/v1/growth/track/conversion",
+                    json={"visitor_id": "attacker1", "commission_krw": 1000000, "status": "approved"})
+    assert r.status_code == 401
+
+
 class _NullTx:
     def __enter__(self):
         return None

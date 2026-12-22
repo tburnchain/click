@@ -1,13 +1,13 @@
 import type { Opportunity } from "../types";
 
 const KIND_LABEL: Record<string, string> = {
-  price_drop: "💸 가격 급락",
-  price_up: "📈 가격 상승",
-  commission_up: "🔥 수수료 인상",
-  commission_down: "📉 수수료 인하",
-  stock_low: "⚠️ 재고 임박",
-  stock_out: "⛔ 재고 소진",
-  back_in_stock: "✅ 재입고",
+  price_drop: "가격 급락",
+  price_up: "가격 상승",
+  commission_up: "수수료 인상",
+  commission_down: "수수료 인하",
+  stock_low: "재고 임박",
+  stock_out: "재고 소진",
+  back_in_stock: "재입고",
 };
 
 const SEV_COLOR: Record<string, string> = {

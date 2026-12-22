@@ -31,8 +31,8 @@ export function CrawlManager() {
       const job = await api.triggerIngest(network, keyword, limit);
       setMsg(
         job.status === "success"
-          ? `✅ ${job.network_code} 수집 완료 · ${job.fetched}건 수신 (키워드: ${job.keyword ?? "-"})`
-          : `⚠️ ${job.network_code} 실패 · ${job.error ?? ""}`,
+          ? `${job.network_code} 수집 완료 · ${job.fetched}건 수신 (키워드: ${job.keyword ?? "-"})`
+          : `${job.network_code} 실패 · ${job.error ?? ""}`,
       );
       refresh();
     } catch (e) {
@@ -70,7 +70,7 @@ export function CrawlManager() {
       {msg && <div style={{ margin: "0 0 12px", padding: "8px 12px", borderRadius: 8,
                             background: "var(--panel)", border: "1px solid var(--border)" }}>{msg}</div>}
       <p className="muted" style={{ fontSize: 12, margin: "0 0 12px" }}>
-        💡 <b>공개데이터(샌드박스)</b>는 API 키 없이 실제 라이브 수집이 동작합니다. 나머지는 .env 에 자격증명 등록 후 사용.
+        <b>공개데이터(샌드박스)</b>는 API 키 없이 실제 라이브 수집이 동작합니다. 나머지는 .env 에 자격증명 등록 후 사용.
       </p>
 
       {/* 커넥터 상태 */}

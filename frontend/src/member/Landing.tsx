@@ -1,26 +1,23 @@
 import { useEffect, useState } from "react";
+import { api } from "../api";
+import { Mark } from "../Logo";
 import { AuthModal } from "./AuthModal";
-import { Logo } from "../Logo";
 import { LandingProducts } from "./LandingProducts";
-import { BuilderShowcase } from "./BuilderShowcase";
+import { LinkAnatomy } from "./LinkAnatomy";
+import { Plans } from "./Plans";
+import { ShopPicker } from "./ShopPicker";
+import { StreetHero } from "./StreetHero";
+import { KIND_ORDER } from "./kinds";
 
-const BUILDERS = [
-  { emoji: "🛒", name: "쇼핑형", desc: "카드 그리드 쇼핑몰" },
-  { emoji: "⚡", name: "핫딜형", desc: "마감임박 타임특가" },
-  { emoji: "🏅", name: "랭킹형", desc: "베스트 순위·리뷰" },
-  { emoji: "🕊️", name: "감성 셀렉트샵", desc: "룩북·에디토리얼" },
-  { emoji: "🔍", name: "검색형", desc: "검색 중심 포탈" },
-  { emoji: "📊", name: "가격비교형", desc: "최저가 비교 표" },
-  { emoji: "🎟️", name: "쿠폰형", desc: "쿠폰·프로모 혜택" },
-  { emoji: "✍️", name: "리뷰 블로그형", desc: "직접 써본 후기" },
-  { emoji: "📰", name: "기사형", desc: "매거진 콘텐츠" },
-  { emoji: "🏢", name: "기업형", desc: "브랜드 고급 몰" },
-  { emoji: "🅖", name: "구글광고 전용", desc: "고전환 랜딩·전환추적" },
-];
+const go = (id: string) => document.getElementById(id)?.scrollIntoView({
+  behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start",
+});
 
 export function Landing({ onAuthed }: { onAuthed: () => void }) {
   const [auth, setAuth] = useState<{ mode: "login" | "signup" } | null>(null);
   const [refCode, setRefCode] = useState<string | null>(null);
+  const [kind, setKind] = useState("shopping");
+  const [total, setTotal] = useState<number | null>(null);
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -29,48 +26,55 @@ export function Landing({ onAuthed }: { onAuthed: () => void }) {
     setRefCode(ref || localStorage.getItem("gamdap_ref"));
     const a = q.get("auth");
     if (a === "login" || a === "signup") setAuth({ mode: a });
+    api.summary().then((s) => setTotal(s.total_offers)).catch(() => {});
   }, []);
 
   const open = (mode: "login" | "signup") => setAuth({ mode });
+  const signup = () => open("signup");
 
   return (
-    <div className="landing">
-      <nav className="lnav">
-        <div className="lnav-logo"><Logo size={28} /></div>
-        <button className="lnav-login" onClick={() => open("login")}>로그인 / 가입</button>
-      </nav>
-
-      <section className="hero">
-        <h1>전 세계 제휴상품을<br /><span>내 제휴코드로</span> 수익화</h1>
-        <p>제휴 API만 연결하면, 수집된 방대한 상품 데이터로 나만의 링크 포탈을<br />
-          클릭 몇 번에 만들어 홍보·수익화합니다.</p>
-        <button className="hero-cta" onClick={() => open("signup")}>무료로 시작하기 →</button>
-        <div className="hero-flow">
-          가입 → 제휴 API 연결 → 빌더 선택 → 내 코드 자동 주입 → 홍보 → 수익
+    <div className="ld">
+      <header className="ld-hero">
+        <StreetHero onPick={(k) => { setKind(k); go("shops"); }} />
+        <nav className="ld-nav" aria-label="주 메뉴">
+          <a className="ld-brand" href="/"><Mark size={30} />TBURN.CLICK</a>
+          <div className="ld-links">
+            <a href="#shops">가게 고르기</a><a href="#how">링크 원리</a><a href="#goods">상품</a><a href="#plans">요금</a>
+          </div>
+          <button className="ld-login" onClick={() => open("login")}>로그인</button>
+        </nav>
+        <div className="ld-copy">
+          <h1>가게만 고르세요.<br />상품은 이미<br />들어와 있습니다.</h1>
+          <p>
+            {KIND_ORDER.length}가지 가게 중 하나를 세우면 {total ? `제휴상품 ${total.toLocaleString("ko-KR")}개가` : "제휴상품이"} 바로 진열되고,
+            연결한 네트워크의 링크에는 내 제휴코드가 자동으로 붙습니다.
+          </p>
+          <div className="ld-act">
+            <button className="btn btn-amber" onClick={signup}>무료로 가입하기</button>
+            <button className="btn btn-ghost" onClick={() => go("shops")}>가게 둘러보기</button>
+          </div>
         </div>
-      </section>
+      </header>
 
-      <section className="lsec">
-        <h2>다양한 링크 포탈 빌더</h2>
-        <div className="builder-showcase">
-          {BUILDERS.map((b) => (
-            <div className="bshow" key={b.name}>
-              <span className="bshow-emoji">{b.emoji}</span>
-              <div className="bshow-name">{b.name}</div>
-              <div className="bshow-desc">{b.desc}</div>
-            </div>
-          ))}
+      <main>
+        <ShopPicker kind={kind} onKind={setKind} onStart={signup} />
+        <LinkAnatomy />
+        <LandingProducts onRequireLogin={signup} />
+        <section className="ld-plans" id="plans">
+          <div className="wrap">
+            <h2>가입은 무료, 가게를 세울 때 구독하세요</h2>
+            <Plans onPick={signup} cta="가입하고 고르기" />
+          </div>
+        </section>
+      </main>
+
+      <footer className="ld-foot">
+        <div className="wrap">
+          <span className="ld-brand"><Mark size={26} />TBURN.CLICK</span>
+          <p>이 서비스로 만든 사이트의 링크는 제휴 링크이며, 구매가 일어나면 사이트 운영자가 수수료를 받을 수 있습니다.</p>
+          <div><a href="/explore">상품 분석 도구</a><a href="/partner">파트너 센터</a></div>
         </div>
-        <p className="muted" style={{ textAlign: "center" }}>
-          빌더는 복잡도에 따라 포인트가 책정됩니다. 구독 포인트로 원하는 빌더를 내 사이트로 만드세요.
-        </p>
-      </section>
-
-      <BuilderShowcase />
-
-      <LandingProducts onRequireLogin={() => open("signup")} />
-
-      <footer className="lfoot">TBURN.CLICK · 글로벌 제휴마케팅 링크 포탈 빌더</footer>
+      </footer>
 
       {auth && <AuthModal initialMode={auth.mode} refCode={refCode} onClose={() => setAuth(null)} onAuthed={onAuthed} />}
     </div>

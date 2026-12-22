@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { memberApi, setToken } from "../auth";
+import { kindOf } from "./kinds";
 
 export function AuthModal({ initialMode = "signup", refCode, onClose, onAuthed }: {
   initialMode?: "login" | "signup"; refCode?: string | null;
@@ -11,50 +12,45 @@ export function AuthModal({ initialMode = "signup", refCode, onClose, onAuthed }
   const [name, setName] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const dlg = useRef<HTMLDialogElement>(null);
+  const join = mode === "signup";
 
-  const submit = async () => {
+  useEffect(() => { const d = dlg.current; if (d && !d.open) d.showModal(); }, []);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
     setBusy(true); setErr(null);
     try {
-      const r = mode === "signup"
+      const r = join
         ? await memberApi.signup({ email, password, display_name: name || undefined, ref: refCode || undefined })
         : await memberApi.login({ email, password });
       setToken(r.token);
       onAuthed();
-    } catch (e) {
-      setErr(String(e instanceof Error ? e.message : e));
+    } catch (x) {
+      setErr(String(x instanceof Error ? x.message : x));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <>
-      <div className="drawer-scrim" onClick={onClose} />
-      <div className="auth-modal">
-        <div className="auth-tabs">
-          <button className={mode === "signup" ? "on" : ""} onClick={() => setMode("signup")}>회원가입</button>
-          <button className={mode === "login" ? "on" : ""} onClick={() => setMode("login")}>로그인</button>
-        </div>
-        <div className="auth-body">
-          {mode === "signup" && (
-            <div className="auth-free">✨ <b>무료 가입</b> · 카드 등록 없이 바로 시작 · 빌더 제작 시에만 구독</div>
-          )}
-          {mode === "signup" && refCode && (
-            <div className="auth-ref">🎁 추천을 통해 가입합니다 (추천코드 <b>{refCode}</b>)</div>
-          )}
-          {mode === "signup" && (
-            <input placeholder="이름/상호 (선택)" value={name} onChange={(e) => setName(e.target.value)} />
-          )}
-          <input placeholder="이메일" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <input type="password" placeholder="비밀번호 (6자 이상)" value={password}
-                 onChange={(e) => setPassword(e.target.value)}
-                 onKeyDown={(e) => e.key === "Enter" && submit()} />
-          {err && <div className="auth-err">{err}</div>}
-          <button className="auth-submit" onClick={submit} disabled={busy}>
-            {busy ? "처리 중…" : mode === "signup" ? "무료로 시작하기" : "로그인"}
-          </button>
-        </div>
-      </div>
-    </>
+    <dialog className="auth" ref={dlg} onClose={onClose} onClick={(e) => e.target === dlg.current && onClose()} aria-labelledby="auth-title">
+      <div className="auth-side" aria-hidden="true"><img src={kindOf(join ? "shopping" : "search").img} alt="" /></div>
+      <form onSubmit={submit}>
+        <button type="button" className="auth-x" onClick={onClose} aria-label="닫기">×</button>
+        <h2 id="auth-title">{join ? "무료로 가입하기" : "다시 오셨네요"}</h2>
+        <p>{join ? "카드 등록 없이 가입합니다. 구독은 가게를 세울 때 고르면 됩니다." : "가입한 이메일로 로그인하세요."}</p>
+        {join && refCode && <p className="auth-refnote">추천코드 <b>{refCode}</b>로 가입합니다.</p>}
+        {join && <label>이름 또는 상호 (선택)<input value={name} onChange={(e) => setName(e.target.value)} autoComplete="organization" /></label>}
+        <label>이메일<input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></label>
+        <label>비밀번호<input type="password" required minLength={join ? 6 : undefined} value={password} onChange={(e) => setPassword(e.target.value)}
+                              autoComplete={join ? "new-password" : "current-password"} />{join && <small>6자 이상</small>}</label>
+        {err && <div className="auth-err" role="alert">{err}</div>}
+        <button className="btn btn-ink" disabled={busy}>{busy ? "처리 중…" : join ? "가입하기" : "로그인"}</button>
+        <button type="button" className="auth-switch" onClick={() => { setMode(join ? "login" : "signup"); setErr(null); }}>
+          {join ? "이미 계정이 있습니다" : "처음이라 가입하겠습니다"}
+        </button>
+      </form>
+    </dialog>
   );
 }

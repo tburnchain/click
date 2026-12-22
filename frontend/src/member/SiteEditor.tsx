@@ -86,7 +86,7 @@ export function SiteEditor({ siteId, onClose, onSaved }: {
         },
         filter,
       });
-      setMsg("✅ 저장되었습니다");
+      setMsg("저장되었습니다");
       setPreviewKey((k) => k + 1);
       onSaved();
     } catch (e) { setMsg("저장 실패: " + String(e instanceof Error ? e.message : e)); }
@@ -140,8 +140,8 @@ export function SiteEditor({ siteId, onClose, onSaved }: {
                 <div><label>세그먼트</label>
                   <select value={fSegment} onChange={(e) => setFSegment(e.target.value)}>
                     <option value="">전체</option>
-                    <option value="goldmine">🟢 금맥</option><option value="rising">🔵 신흥</option>
-                    <option value="cashcow">🟡 안정</option>
+                    <option value="goldmine">금맥</option><option value="rising">신흥</option>
+                    <option value="cashcow">안정</option>
                   </select>
                 </div>
               </div>
@@ -160,7 +160,7 @@ export function SiteEditor({ siteId, onClose, onSaved }: {
               </div>
             )}
 
-            <label style={{ marginTop: 18 }}>🅖 구글광고 추적 (Google Ads 패키지)</label>
+            <label style={{ marginTop: 18 }}>구글광고 추적 (Google Ads 패키지)</label>
             <div className="gads-fields">
               <input value={ga4} onChange={(e) => setGa4(e.target.value)} placeholder="GA4 측정 ID (G-XXXXXXXXXX)" />
               <div className="editor-row2">
@@ -170,7 +170,7 @@ export function SiteEditor({ siteId, onClose, onSaved }: {
               <div className="editor-hint2">입력 시 랜딩·익스포트에 gtag·전환추적·리마케팅·gclid/UTM 캡처가 자동 적용됩니다.</div>
             </div>
 
-            <label style={{ marginTop: 16 }}>📢 구글 애드센스 광고 배치 (좌·우·중앙·하단)</label>
+            <label style={{ marginTop: 16 }}>구글 애드센스 광고 배치 (좌·우·중앙·하단)</label>
             <div className="gads-fields">
               <input value={adsenseClient} onChange={(e) => setAdsenseClient(e.target.value)} placeholder="게시자 ID (ca-pub-XXXXXXXXXXXXXXXX)" />
               <input value={adsenseSlot} onChange={(e) => setAdsenseSlot(e.target.value)} placeholder="광고 슬롯 ID (선택)" />

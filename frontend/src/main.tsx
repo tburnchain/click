@@ -8,7 +8,9 @@ import { getToken, memberApi } from "./auth";
 import { PartnerDashboard } from "./partner/PartnerDashboard";
 import { PartnerLogin } from "./partner/PartnerLogin";
 import { getPartnerToken } from "./partner/api";
+import "wanted-sans/fonts/webfonts/variable/split/WantedSansVariable.css";
 import "./styles.css";
+import "./site.css";
 
 function Root() {
   const path = window.location.pathname;

@@ -1,8 +1,8 @@
 """위탁 확장 운영 API — 파트너/인플루언서 관리, 추적, 정산.
 
 경로: /api/v1/growth/*
-추적 엔드포인트(/track/*)는 공개(방문자 브라우저가 호출), 관리 엔드포인트는
-운영자용이다. 실제 배포 시 관리 경로는 API 키 게이트 뒤에 둔다.
+공개 경로는 /track/click(방문자 브라우저)과 /postback/*(서명 검증)뿐이고,
+나머지는 모두 API 키 스코프가 필요하다.
 """
 
 from __future__ import annotations
@@ -127,8 +127,12 @@ def track_click(body: TrackClickIn) -> dict:
 
 
 @router.post("/track/conversion")
-def track_conversion(body: ConversionIn) -> dict:
-    """네트워크 전환 콜백. (network_id, order_ref) 로 멱등 처리."""
+def track_conversion(body: ConversionIn, _=WRITE) -> dict:
+    """운영자용 전환 직접 등록. (network_id, order_ref) 로 멱등 처리.
+
+    금액과 승인 상태를 호출자가 정하므로 반드시 인증이 필요하다. 네트워크가 보내는
+    전환은 서명을 검증하는 /postback/{network_code} 로만 받는다.
+    """
     with transaction() as conn:
         cid = gs.record_conversion(
             conn, visitor_id=body.visitor_id, network_id=body.network_id,
