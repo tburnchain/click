@@ -32,13 +32,13 @@ export function PreviewStudio({ kind: first }: { kind: string }) {
           <button aria-pressed={!phone} onClick={() => setPhone(false)}>PC</button><button aria-pressed={phone} onClick={() => setPhone(true)}>휴대폰</button>
         </div>
         <button className="st-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "가게 보기" : "꾸며 보기"}</button>
-        <a className="btn btn-amber" href={start}>이 가게 세우기</a>
+        <a className="btn btn-amber" href={start}>페이지 생성</a>
       </header>
       <aside className={`st-side ${open ? "st-open" : ""}`} aria-label="가게 꾸미기">
         <div className="st-kinds" role="group" aria-label="가게 종류">
           {KIND_ORDER.map((x) => <button key={x} aria-pressed={x === kind} onClick={() => setKind(x)}><img src={kindOf(x).img} alt="" />{kindOf(x).label}</button>)}
         </div>
-        <label>가게 이름<input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={40} placeholder="내 가게" /></label>
+        <label>가게 이름<input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={40} placeholder="내 광고 페이지" /></label>
         <div className="st-field" role="group" aria-label="대표 색">대표 색
           <div className="st-colors">
             {COLORS.map((c) => <button key={c} style={{ background: c }} aria-label={`색 ${c}`} aria-pressed={color === c} onClick={() => setColor(color === c ? "" : c)} />)}

@@ -21,7 +21,7 @@ export function OpsPage() {
   return (
     <div className="dash">
       <header className="dash-top"><a className="ld-brand" href="/"><Mark size={26} />TBURN.CLICK</a><span className="ex-title">운영</span>
-        <div className="dash-me"><a className="ops-link" href="/explore">상품 분석 도구</a><a className="ops-link" href="/">내 가게로</a></div></header>
+        <div className="dash-me"><a className="ops-link" href="/explore">상품 분석 도구</a><a className="ops-link" href="/">내 광고 페이지로</a></div></header>
       <div className="wrap">
         {err && <div className="note note-bad" role="alert"><span>{err}</span></div>}
         <section className="dash-sec">

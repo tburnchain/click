@@ -18,7 +18,7 @@
 .s-top { border-bottom: 1px solid var(--rule); position: sticky; top: 0; background: var(--bg); z-index: 5; } .s-top .s-wrap { display: flex; align-items: center; gap: 28px; min-height: 68px; }
 .s-top .s-name { flex: 0 0 auto; max-width: 48%; }
 .s-top .s-cta { margin-left: auto; min-height: 42px; }
-.s-search { display: flex; align-items: center; gap: 8px; flex: 1; max-width: 460px; margin-left: auto; background: var(--tile); border-radius: 8px; padding: 0 14px; }
+.s-search { min-width: 0; display: flex; align-items: center; gap: 8px; flex: 1; max-width: 460px; margin-left: auto; background: var(--tile); border-radius: 8px; padding: 0 14px; }
 .s-search svg { fill: none; stroke: var(--dim); stroke-width: 2.2; stroke-linecap: round; flex: none; } .s-search input { flex: 1; min-width: 0; min-height: 44px; border: 0; background: none; font-size: 16px; color: inherit; } .s-search input:focus { outline: 0; } .s-search:focus-within { box-shadow: 0 0 0 2px var(--a); }
 .s-bar { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; } .s-bar h2 { font-size: 24px; font-weight: 820; letter-spacing: -.03em; } .s-bar small, .mx-row h2 small { font-size: 15px; font-weight: 600; color: var(--dim); letter-spacing: 0; }
 .s-sort { font-size: 14px; color: var(--dim); } .s-sort select { border: 0; background: none; font-size: 15px; font-weight: 700; color: var(--ink); min-height: 40px; cursor: pointer; }

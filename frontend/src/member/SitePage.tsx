@@ -9,12 +9,12 @@ import "../stores.css";
 
 const wear = (r: ProductDetail): ProductDetail => {
   const m = readDraft();
-  return { ...r, store: m.title?.trim() || "내 가게", site_config: m.color ? { primary_color: m.color } : {} };
+  return { ...r, store: m.title?.trim() || "내 광고 페이지", site_config: m.color ? { primary_color: m.color } : {} };
 };
 /** 체험 손님이 고친 이름과 색을 받아 온 가게에 입힌다. */
 function dress(d: PublicSiteData): PublicSiteData {
   const m = readDraft();
-  return { ...d, title: m.title?.trim() || "내 가게", site_config: { ...d.site_config, ...(m.color ? { primary_color: m.color } : {}) } };
+  return { ...d, title: m.title?.trim() || "내 광고 페이지", site_config: { ...d.site_config, ...(m.color ? { primary_color: m.color } : {}) } };
 }
 
 function Template({ data }: { data: PublicSiteData }) {

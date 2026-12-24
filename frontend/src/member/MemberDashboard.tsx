@@ -42,7 +42,7 @@ function BuildDialog({ b, points, basket, onClose, onBuild, onPlans }: {
       <div className="auth-side" style={{ background: k.ground }} aria-hidden="true"><img src={k.img} alt="" /></div>
       <form onSubmit={submit}>
         <button type="button" className="auth-x" onClick={onClose} aria-label="닫기">×</button>
-        <h2 id="build-title">{k.label} 가게 세우기</h2>
+        <h2 id="build-title">{k.label} 페이지 생성</h2>
         <p>{k.line}. 이름과 진열은 나중에 바꿀 수 있습니다.</p>
         <label>가게 이름<input required autoFocus maxLength={60} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="예: 민지네 주방용품" /></label>
         <label>진열할 상품<select value={pick} onChange={(e) => setSet(e.target.value)}>
@@ -54,7 +54,7 @@ function BuildDialog({ b, points, basket, onClose, onBuild, onPlans }: {
           <div><dt>사용 포인트</dt><dd>{b.point_cost.toLocaleString("ko-KR")}</dd></div>
           <div><dt>{lack > 0 ? "모자란 포인트" : "남는 포인트"}</dt><dd>{Math.abs(lack).toLocaleString("ko-KR")}</dd></div>
         </dl>
-        <button className="btn btn-ink" disabled={busy || (lack <= 0 && !title.trim())}>{busy ? "세우는 중…" : lack > 0 ? "구독하고 포인트 받기" : "가게 세우기"}</button>
+        <button className="btn btn-ink" disabled={busy || (lack <= 0 && !title.trim())}>{busy ? "생성 중…" : lack > 0 ? "구독하고 포인트 받기" : "페이지 생성"}</button>
       </form>
     </dialog>
   );
@@ -124,7 +124,7 @@ export function MemberDashboard({ onLogout }: { onLogout: () => void }) {
   useEffect(() => {
     memberApi.connectable().then((c) => { const ok = c.filter((x) => x.supported).sort((a, b) => b.products - a.products); setNets(ok); setAffNet((v) => v || ok[0]?.network_code || ""); }).catch(() => {});
   }, []);
-  // 체험하다 "이 가게 세우기"를 누르고 온 경우: 그 가게 창을 바로 연다
+  // 체험하다 "페이지 생성"를 누르고 온 경우: 그 가게 창을 바로 연다
   const wanted = useRef(new URLSearchParams(location.search).get("build"));
   useEffect(() => {
     const b = me && builders.find((x) => x.kind === wanted.current);
@@ -182,7 +182,7 @@ export function MemberDashboard({ onLogout }: { onLogout: () => void }) {
   const visits = list.reduce((n, s) => n + s.views, 0);
   const steps = [
     { done: accounts.length > 0, t: "제휴코드 연결", d: "수수료를 받을 내 코드를 등록합니다", id: "code" },
-    { done: list.length > 0, t: "가게 세우기", d: "13가지 중 하나를 고릅니다", id: "build" },
+    { done: list.length > 0, t: "페이지 생성", d: "13가지 중 하나를 고릅니다", id: "build" },
     { done: visits > 0, t: "주소 알리기", d: "SNS나 블로그에 가게 주소를 올립니다", id: "shops" },
   ];
   const next = steps.findIndex((s) => !s.done);
@@ -191,7 +191,7 @@ export function MemberDashboard({ onLogout }: { onLogout: () => void }) {
     <div className="dash" id="top">
       <header className="dash-top">
         <a className="ld-brand" href="/"><Mark size={26} />TBURN.CLICK</a>
-        <nav aria-label="대시보드 메뉴"><a href="#shops">내 가게</a><a href="#build">가게 세우기</a><a href="#perf">실적</a><a href="#code">제휴코드</a><a href="#plans">구독</a>{me?.is_operator && <a href="/admin">운영</a>}</nav>
+        <nav aria-label="대시보드 메뉴"><a href="#shops">내 광고 페이지</a><a href="#build">페이지 생성</a><a href="#perf">실적</a><a href="#code">제휴코드</a><a href="#plans">구독</a>{me?.is_operator && <a href="/admin">운영</a>}</nav>
         <div className="dash-me">
           <span><b>{me ? points.toLocaleString("ko-KR") : "–"}</b> 포인트</span>
           <button onClick={() => { memberApi.logout().catch(() => {}).finally(() => { clearToken(); onLogout(); }); }}>로그아웃</button>
@@ -237,9 +237,9 @@ export function MemberDashboard({ onLogout }: { onLogout: () => void }) {
         )}
 
         <section className="dash-sec" id="shops">
-          <div className="dash-sechead"><h2>내 가게</h2>{list.length > 0 && <p>{list.length}채 운영 중, 지금까지 {visits.toLocaleString("ko-KR")}번 방문했습니다.</p>}</div>
+          <div className="dash-sechead"><h2>내 광고 페이지</h2>{list.length > 0 && <p>{list.length}개 운영 중, 지금까지 {visits.toLocaleString("ko-KR")}번 방문했습니다.</p>}</div>
           {sites && list.length === 0 && (
-            <div className="dash-empty"><p>아직 세운 가게가 없습니다. 체험은 언제든 할 수 있습니다.</p><button className="btn btn-ink" onClick={() => go("build")}>첫 가게 세우기</button></div>
+            <div className="dash-empty"><p>아직 세운 가게가 없습니다. 체험은 언제든 할 수 있습니다.</p><button className="btn btn-ink" onClick={() => go("build")}>첫 페이지 생성</button></div>
           )}
           <ul className="myshops">
             {list.map((s) => {
@@ -266,7 +266,7 @@ export function MemberDashboard({ onLogout }: { onLogout: () => void }) {
         {perf && list.length > 0 && <Results p={perf} onConnect={connectTo} />}
 
         <section className="dash-sec" id="build">
-          <div className="dash-sechead"><h2>가게 세우기</h2><p>지금 {points.toLocaleString("ko-KR")}포인트가 있습니다.</p></div>
+          <div className="dash-sechead"><h2>페이지 생성</h2><p>지금 {points.toLocaleString("ko-KR")}포인트가 있습니다.</p></div>
           <ul className="lots">
             {builders.map((b) => {
               const k = kindOf(b.kind), short = points < b.point_cost;
@@ -276,7 +276,7 @@ export function MemberDashboard({ onLogout }: { onLogout: () => void }) {
                   <div className="lot-name"><h3>{k.label}</h3><span>{b.point_cost}P</span></div>
                   <p>{k.line}</p>
                   <div className="lot-act">
-                    <button className={`btn ${short ? "btn-line" : "btn-ink"}`} onClick={() => setBuilding(b)}>세우기</button>
+                    <button className={`btn ${short ? "btn-line" : "btn-ink"}`} onClick={() => setBuilding(b)}>생성</button>
                     <a href={`/preview/${b.kind}`}>들어가서 써 보기</a>
                   </div>
                 </li>
