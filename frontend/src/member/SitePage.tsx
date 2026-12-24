@@ -1,56 +1,64 @@
-import { useEffect, useState } from "react";
-import { memberApi, type PublicSiteData } from "../auth";
-import { PublicSite } from "./PublicSite";
-import { ShopDetail, ShopHome } from "./ShopSite";
-import { SearchSite } from "./SearchSite";
-import { ArticleSite } from "./ArticleSite";
-import { DealSite, RankingSite, CouponSite, BoutiqueSite, BlogSite, DirectorySite } from "./BuilderSites";
-import { GoogleAdsSite } from "./GoogleAdsSite";
+import { useEffect, useMemo, useState } from "react";
+import { memberApi, type ProductDetail, type PublicSiteData } from "../auth";
+import { AdsStore } from "./AdsStore";
+import { ProductPage } from "./ProductPage";
+import { ArticleStore, BlogStore, BoutiqueStore, CompareStore, CouponStore, DealStore, LinkStore, MixedStore, RankStore, SearchStore, ShopStore } from "./Stores";
+import { onDraft, readDraft } from "./draft";
+import { StoreProvider, type StoreEnv } from "./store";
+import "../stores.css";
 
-export function SitePage({ path }: { path: string }) {
-  // /site/{slug}  또는  /site/{slug}/p/{id}
-  const rest = decodeURIComponent(path.slice("/site/".length));
-  const segs = rest.split("/");
-  const slug = segs[0];
-  const productId = segs[1] === "p" && segs[2] ? parseInt(segs[2], 10) : null;
+const wear = (r: ProductDetail): ProductDetail => {
+  const m = readDraft();
+  return { ...r, store: m.title?.trim() || "내 가게", site_config: m.color ? { primary_color: m.color } : {} };
+};
+/** 체험 손님이 고친 이름과 색을 받아 온 가게에 입힌다. */
+function dress(d: PublicSiteData): PublicSiteData {
+  const m = readDraft();
+  return { ...d, title: m.title?.trim() || "내 가게", site_config: { ...d.site_config, ...(m.color ? { primary_color: m.color } : {}) } };
+}
 
-  const [data, setData] = useState<PublicSiteData | null>(null);
-  const [err, setErr] = useState(false);
-
-  useEffect(() => {
-    if (productId != null) return; // 상세는 ShopDetail이 자체 fetch
-    memberApi.publicSite(slug).then(setData).catch(() => setErr(true));
-  }, [slug, productId]);
-
-  if (productId != null) return <ShopDetail slug={slug} productId={productId} />;
-  if (err) return <div className="pub-empty">사이트를 찾을 수 없습니다.</div>;
-  if (!data) return <div className="pub-empty">불러오는 중…</div>;
-
+function Template({ data }: { data: PublicSiteData }) {
   switch (data.kind) {
-    case "shopping":
-    case "mixed":
-      return <ShopHome slug={slug} data={data} />;
-    case "enterprise":
-      return <ShopHome slug={slug} data={data} variant="enterprise" />;
-    case "search":
-      return <SearchSite slug={slug} data={data} />;
-    case "article":
-      return <ArticleSite slug={slug} data={data} />;
-    case "deal":
-      return <DealSite slug={slug} data={data} />;
-    case "ranking":
-      return <RankingSite slug={slug} data={data} />;
-    case "coupon":
-      return <CouponSite slug={slug} data={data} />;
-    case "boutique":
-      return <BoutiqueSite slug={slug} data={data} />;
-    case "blog":
-      return <BlogSite slug={slug} data={data} />;
-    case "directory":
-      return <DirectorySite slug={slug} data={data} />;
-    case "google_ads":
-      return <GoogleAdsSite slug={slug} data={data} />;
-    default:
-      return <PublicSite slug={slug} preloaded={data} />;
+    case "shopping": return <ShopStore data={data} />;
+    case "enterprise": return <ShopStore data={data} corp />;
+    case "mixed": return <MixedStore data={data} />;
+    case "deal": return <DealStore data={data} />;
+    case "ranking": return <RankStore data={data} />;
+    case "coupon": return <CouponStore data={data} />;
+    case "boutique": return <BoutiqueStore data={data} />;
+    case "directory": return <CompareStore data={data} />;
+    case "search": return <SearchStore data={data} />;
+    case "blog": return <BlogStore data={data} />;
+    case "article": return <ArticleStore data={data} />;
+    case "google_ads": return <AdsStore data={data} />;
+    default: return <LinkStore data={data} />;
   }
+}
+
+/** /site/{slug}[/p/{id}] 와 /preview/{kind}/store[/p/{id}] */
+export function SitePage({ path }: { path: string }) {
+  const segs = decodeURIComponent(path).split("/").filter(Boolean), preview = segs[0] === "preview", key = segs[1];
+  const rest = segs.slice(preview ? 3 : 2), productId = rest[0] === "p" ? parseInt(rest[1], 10) || null : null;
+  const [data, setData] = useState<PublicSiteData | null>(null), [bad, setBad] = useState(false), [tick, setTick] = useState(0);
+  const [set, setSet] = useState(preview ? readDraft().set : undefined);
+
+  const env = useMemo<StoreEnv>(() => preview ? {
+    base: `/preview/${key}/store`, preview,
+    load: (sort) => memberApi.preview(key, sort, set).then(dress),
+    product: (id, code) => memberApi.previewProduct(key, id, code).then(wear),
+  } : {
+    base: `/site/${encodeURIComponent(key)}`, preview,
+    load: (sort) => memberApi.publicSite(key, sort), product: (id) => memberApi.product(key, id),
+  }, [preview, key, set, productId != null ? tick : 0]);
+
+  useEffect(() => preview ? onDraft(() => { setSet(readDraft().set); setData((d) => d && dress(d)); setTick((t) => t + 1); }) : undefined, [preview]);
+  useEffect(() => {
+    if (productId != null) return;
+    env.load("score").then((d) => { setData(d); document.title = d.site_config?.seo_title || d.title; }).catch(() => setBad(true));
+  }, [env, productId]);
+
+  if (productId != null) return <StoreProvider value={env}><ProductPage id={productId} /></StoreProvider>;
+  if (bad) return <div className="pub-empty"><p>없거나 문을 닫은 가게입니다.</p><a className="btn btn-line" href="/">TBURN.CLICK으로 가기</a></div>;
+  if (!data) return <div className="pub-empty">불러오는 중…</div>;
+  return <StoreProvider value={env}><Template data={data} /></StoreProvider>;
 }

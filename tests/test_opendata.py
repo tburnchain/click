@@ -46,9 +46,9 @@ def test_rank_by_rating():
     assert offers["1"].native_rank == 2
 
 
-def test_landing_url_present():
+def test_example_products_have_no_fake_shop_link():
     offers = OpenDataConnector.parse_products(PAYLOAD, NOW)
-    assert all(o.landing_url and o.landing_url.startswith("http") for o in offers)
+    assert all(o.landing_url is None for o in offers)   # 판매처가 없으면 링크도 없다
 
 
 def test_empty():

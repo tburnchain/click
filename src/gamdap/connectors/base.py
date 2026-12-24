@@ -36,6 +36,7 @@ class FetchResult:
     raw_response: dict | None = None
     http_status: int | None = None
     cost_usd: float = 0.0
+    error: str | None = None      # 이 묶음만 실패했을 때의 사유(나머지는 계속 수집)
 
 
 class BaseConnector:

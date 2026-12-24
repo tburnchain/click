@@ -12,7 +12,9 @@ from datetime import UTC, datetime
 from psycopg import Connection
 
 from gamdap.connectors import get_connector
+from gamdap.connectors.base import BaseConnector
 from gamdap.db import transaction
+from gamdap.ingest.lifecycle import dedupe_storefronts
 from gamdap.ingest.normalizer import normalize_offer
 from gamdap.ingest.upsert import UpsertStats, bulk_upsert_offers, insert_raw_payload
 from gamdap.logging import get_logger
@@ -60,18 +62,18 @@ def _start_job(conn: Connection, code: str, job_type: str, params: dict) -> int:
 
 def _finish_job(conn: Connection, job_id: int, report: IngestionReport) -> None:
     conn.execute(
-        "UPDATE core.ingestion_jobs SET status=%s, rows_upserted=%s, rows_changed=%s, "
-        "finished_at=%s, error=%s WHERE id=%s",
-        (report.status, report.stats.upserted, report.stats.changed,
+        "UPDATE core.ingestion_jobs SET status=%s, rows_fetched=%s, rows_upserted=%s, "
+        "rows_changed=%s, finished_at=%s, error=%s WHERE id=%s",
+        (report.status, report.fetched, report.stats.upserted, report.stats.changed,
          datetime.now(UTC), "; ".join(report.errors[:5]) or None, job_id),
     )
 
 
 def run_ingestion(
     network_code: str, *, keyword: str | None = None, category: str | None = None,
-    limit: int = 50, job_type: str = "incremental",
+    limit: int = 50, job_type: str = "incremental", connector: BaseConnector | None = None,
 ) -> IngestionReport:
-    """단일 네트워크 수집 실행."""
+    """단일 네트워크 수집 실행. connector 를 넘기면 나라·범위를 바꾼 커넥터를 쓸 수 있다."""
     report = IngestionReport(network_code=network_code)
 
     with transaction() as conn:
@@ -83,7 +85,7 @@ def run_ingestion(
             {"keyword": keyword, "category": category, "limit": limit},
         )
 
-    connector = get_connector(adapter)
+    connector = connector or get_connector(adapter)
 
     # 부하 안정화 가드(커넥터별 레이트리밋 + 서킷브레이커)
     rl = connector.rate_limit()
@@ -101,6 +103,8 @@ def run_ingestion(
     try:
         for result in connector.fetch_offers(keyword=keyword, category=category, limit=limit):
             report.fetched += len(result.offers)
+            if result.error or (result.http_status and result.http_status >= 400):
+                report.errors.append(result.error or f"HTTP {result.http_status} {result.raw_request}")
             with transaction() as conn:
                 raw_ref = insert_raw_payload(
                     conn, network_code, f"{adapter}_api",
@@ -121,8 +125,12 @@ def run_ingestion(
                 report.stats.inserted += batch.inserted
                 report.stats.updated += batch.updated
                 report.stats.unchanged += batch.unchanged
-        report.status = "partial" if report.errors else "success"
-        guard.success()
+        report.status = ("success" if not report.errors
+                         else "partial" if report.fetched else "failed")
+        if report.status == "failed":
+            guard.failure()
+        else:
+            guard.success()
     except Exception as exc:  # noqa: BLE001
         report.status = "failed"
         report.errors.append(str(exc))
@@ -130,6 +138,8 @@ def run_ingestion(
         log.error("ingest.failed", network=network_code, error=str(exc))
 
     with transaction() as conn:
+        if network_code == "apple_media":
+            dedupe_storefronts(conn)
         if report.job_id is not None:
             _finish_job(conn, report.job_id, report)
 

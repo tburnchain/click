@@ -100,6 +100,17 @@ def scan_opportunities(_args: argparse.Namespace) -> int:
     return 0
 
 
+def daily(args: argparse.Namespace) -> int:
+    from gamdap.jobs.daily import run_daily
+
+    out = run_daily(include_ingest=not args.skip_ingest)
+    for st in out["steps"]:
+        print(f"{'OK  ' if st['ok'] else 'FAIL'} {st['sec']:>7}s  {st['name']}  "
+              f"{st.get('result') or st.get('error')}")
+    print(f"daily: {out['status']}")
+    return 0 if out["status"] in ("success", "partial") else 1
+
+
 def health(args: argparse.Namespace) -> int:
     from gamdap.connectors import get_connector
 
@@ -132,6 +143,10 @@ def _build_parser() -> argparse.ArgumentParser:
     sub.add_parser("resolve", help="엔티티 해소(상품-오퍼 연결)").set_defaults(func=resolve)
     sub.add_parser("classify", help="광고상품 분류(세그먼트)").set_defaults(func=classify)
     sub.add_parser("scan-opportunities", help="변동 감지(기회 이벤트)").set_defaults(func=scan_opportunities)
+
+    pd = sub.add_parser("daily", help="매일 작업 전체(수집·정리·점수·정산·구독)")
+    pd.add_argument("--skip-ingest", action="store_true", help="외부 수집 없이 내부 정리만")
+    pd.set_defaults(func=daily)
 
     ph = sub.add_parser("health", help="커넥터 상태 확인")
     ph.add_argument("--network", required=True)

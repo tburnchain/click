@@ -28,14 +28,14 @@ for _k, _v in {"GAMDAP_DB_HOST": "127.0.0.1", "GAMDAP_DB_PORT": "5432",
 
 from gamdap.api.auth import create_api_key  # noqa: E402
 from gamdap.db import transaction  # noqa: E402
-from gamdap.members import service  # noqa: E402
+from gamdap.members import points, service  # noqa: E402
 from gamdap.members.security import hash_password  # noqa: E402
 
 PLAN = "vip"  # 운영자 계정이므로 최상위 등급(빌더 생성 포인트 포함)
 
 
 def main() -> int:
-    email = (sys.argv[1] if len(sys.argv) > 1 else "").strip()
+    email = (sys.argv[1] if len(sys.argv) > 1 else "").strip().lower()
     display = sys.argv[2] if len(sys.argv) > 2 else "TBURN 관리자"
     password = sys.stdin.readline().rstrip("\r\n")
     if not email or not password:
@@ -54,18 +54,23 @@ def main() -> int:
             tenant_id, user_id = row["tenant_id"], row["id"]
             print(f"기존 계정 갱신 — 비밀번호·권한 재설정 (user={user_id})")
         else:
-            r = service.signup(conn, email, password, display_name=display, plan_code=PLAN)
+            r = service.signup(conn, email, password, display_name=display)
             tenant_id, user_id = r["tenant_id"], r["user_id"]
             print(f"신규 가입 완료 (user={user_id}, 등급={r['plan']})")
+
+        conn.execute("UPDATE core.tenants SET is_operator=TRUE WHERE id=%s", (tenant_id,))
 
         # 구독이 없거나 낮으면 운영자 등급을 보장한다.
         has_plan = conn.execute(
             "SELECT 1 FROM core.subscriptions WHERE tenant_id=%s AND plan_code=%s "
             "  AND status IN ('active','trialing')", (tenant_id, PLAN)).fetchone()
         if not has_plan:
+            conn.execute("UPDATE core.subscriptions SET status='canceled' WHERE tenant_id=%s "
+                         "AND status IN ('active','trialing')", (tenant_id,))
             conn.execute(
-                "INSERT INTO core.subscriptions (tenant_id, plan_code, status) "
-                "VALUES (%s,%s,'active')", (tenant_id, PLAN))
+                "INSERT INTO core.subscriptions (tenant_id, plan_code, status, billing_provider) "
+                "VALUES (%s,%s,'active','none')", (tenant_id, PLAN))
+            points.grant(conn, tenant_id, 10000, reason="operator_grant")
             print(f"구독 {PLAN} 활성화")
 
         # 플랫폼 관리 권한 — admin 스코프 키. 원문은 이 출력에서만 볼 수 있다.

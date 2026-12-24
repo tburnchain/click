@@ -63,12 +63,12 @@ class TravelpayoutsConnector(BaseConnector):
     def __init__(self, client: httpx.Client | None = None) -> None:
         s = get_settings()
         self.token = s.travelpayouts_token
-        # 마커(제휴 수익귀속 ID)만 딥링크에 노출. API 토큰은 절대 URL 에 넣지 않는다.
+        # API 토큰은 헤더로만 보낸다(URL 에 넣으면 접근 로그에 남는다).
         self.marker = s.travelpayouts_marker.strip()
         self.base = s.travelpayouts_base_url.rstrip("/")
         self.currency = "usd"
         self._client = client or httpx.Client(
-            timeout=25.0, headers={"User-Agent": "GamdapBot/1.0", "X-Access-Token": self.token})
+            timeout=25.0, headers={"User-Agent": "TburnClick/1.0", "X-Access-Token": self.token})
 
     def rate_limit(self) -> RateLimit:
         return RateLimit(requests_per_minute=90, burst=10)
@@ -88,12 +88,12 @@ class TravelpayoutsConnector(BaseConnector):
 
     def _to_offer(self, origin: str, dest: str, d: dict, rank: int, at: datetime) -> RawOffer | None:
         price = _dec(d.get("price"))
-        if not price:
-            return None
         depart = d.get("departure_at") or d.get("depart_date")
+        if not price or (depart and str(depart)[:10] < f"{at:%Y-%m-%d}"):
+            return None   # 이미 떠난 비행기는 상품이 아니다
         airline = d.get("airline")
         transfers = d.get("transfers", 0)
-        title = f"✈ {_city(origin)}→{_city(dest)} 항공권 (최저가)"
+        title = f"{_city(origin)} → {_city(dest)} 항공권"
         return RawOffer(
             network_code=self.code,
             external_product_id=f"{origin}-{dest}-{airline or 'NA'}",
@@ -117,7 +117,7 @@ class TravelpayoutsConnector(BaseConnector):
 
     def _city_directions(self, origin: str) -> httpx.Response:
         return self._client.get(f"{self.base}/v1/city-directions",
-                                params={"origin": origin, "currency": self.currency, "token": self.token})
+                                params={"origin": origin, "currency": self.currency})
 
     def fetch_offers(self, *, keyword=None, category=None, limit=50, since=None
                      ) -> Iterator[FetchResult]:
@@ -133,6 +133,8 @@ class TravelpayoutsConnector(BaseConnector):
                 resp = self._city_directions(origin)
             except httpx.HTTPError as e:
                 log.warning("travelpayouts.http_error", origin=origin, err=type(e).__name__)
+                yield FetchResult(raw_request={"origin": origin},
+                                  error=f"{origin}: {type(e).__name__}")
                 continue
             body = resp.json() if resp.status_code == 200 else {}
             data = body.get("data") if isinstance(body, dict) else None
@@ -153,7 +155,7 @@ class TravelpayoutsConnector(BaseConnector):
             return False
         try:
             r = self._client.get(f"{self.base}/v1/city-directions",
-                                 params={"origin": "SEL", "currency": self.currency, "token": self.token})
+                                 params={"origin": "SEL", "currency": self.currency})
             return r.status_code == 200 and r.json().get("success") is True
         except (httpx.HTTPError, ValueError):
             return False

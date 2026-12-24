@@ -14,6 +14,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from gamdap.api.auth import require_partner, require_scope
+from gamdap.api.routers.ops import audit
+from gamdap.api.visitor import client_ip, is_bot
 from gamdap.db import transaction
 from gamdap.growth import ingest_conversions as ic
 from gamdap.growth import service as gs
@@ -115,11 +117,24 @@ def partner_detail(partner_id: int, days: int = Query(30, ge=1, le=365), _=READ)
 
 # ── 추적(공개) ────────────────────────────────────────────────
 @router.post("/track/click")
-def track_click(body: TrackClickIn) -> dict:
-    """클릭 이벤트 적재. 방문자 IP/UA 는 해시로만 저장한다."""
+def track_click(body: TrackClickIn, request: Request) -> dict:
+    """클릭 이벤트 적재. 방문자 IP/UA 는 해시로만 저장한다.
+
+    공개 경로이므로 가게 번호가 있으면 그 가게 주인의 실적으로만 적는다(남의 번호로
+    실적을 만들어 넣지 못하게).
+    """
+    ua = request.headers.get("user-agent")
     with transaction() as conn:
+        partner_id = body.partner_id
+        if body.site_id:
+            site = conn.execute("SELECT tenant_id FROM core.member_sites WHERE id=%s",
+                                (body.site_id,)).fetchone()
+            if not site:
+                raise HTTPException(404, "없는 가게입니다")
+            partner_id = gs.ensure_partner(conn, site["tenant_id"])
         tid = gs.record_touchpoint(
-            conn, visitor_id=body.visitor_id, partner_id=body.partner_id,
+            conn, visitor_id=body.visitor_id, partner_id=partner_id,
+            ip=client_ip(request), user_agent=ua, is_bot=is_bot(ua),
             site_id=body.site_id, offer_id=body.offer_id, network_id=body.network_id,
             channel=body.channel, device=body.device, country=body.country,
             session_id=body.session_id)
@@ -183,10 +198,36 @@ def build_settlement(period_start: date, period_end: date,
                      model: str = Query("time_decay"), _=SETTLE) -> dict:
     if period_end < period_start:
         raise HTTPException(400, "기간이 올바르지 않습니다")
-    with transaction() as conn:
-        r = gs.build_settlement(conn, period_start=period_start, period_end=period_end,
-                                model=model)
+    if period_end >= datetime.now(UTC).date():
+        raise HTTPException(400, "끝난 기간만 정산할 수 있습니다(어제까지)")
+    try:
+        with transaction() as conn:
+            r = gs.build_settlement(conn, period_start=period_start, period_end=period_end,
+                                    model=model)
+    except gs.SettlementError as e:
+        raise HTTPException(409, str(e)) from e
     return {**r, "gross_krw": str(r["gross_krw"]), "payable_krw": str(r["payable_krw"])}
+
+
+class SettlementActionIn(BaseModel):
+    payment_ref: str | None = Field(None, max_length=120)
+
+
+@router.post("/settlements/{settlement_id}/{action}")
+def settlement_action(settlement_id: int, action: str, body: SettlementActionIn | None = None,
+                      ctx: dict = SETTLE) -> dict:
+    """confirm(확정) · pay(송금 기록) · void(취소). 돈은 여기서 움직이지 않는다."""
+    if action not in ("confirm", "pay", "void"):
+        raise HTTPException(404, "없는 처리입니다")
+    try:
+        with transaction() as conn:
+            st = gs.transition_settlement(conn, settlement_id, action,
+                                          payment_ref=body.payment_ref if body else None)
+            audit(conn, ctx, f"settlement.{action}", f"settlement:{settlement_id}",
+                  payable=st["payable_krw"], payment_ref=body.payment_ref if body else None)
+        return st
+    except gs.SettlementError as e:
+        raise HTTPException(409, str(e)) from e
 
 
 @router.get("/settlements")
@@ -325,10 +366,7 @@ async def receive_postback(network_code: str, request: Request) -> dict:
                 raw.update({str(k): str(v) for k, v in form.items()})
             except Exception:  # noqa: BLE001 — 어떤 파싱 실패든 쿼리스트링으로 진행
                 pass
-    client_ip = request.client.host if request.client else None
-    # 프록시(Cloudflare/nginx) 뒤에서는 원 발신 IP 가 헤더에 있다
-    fwd = request.headers.get("cf-connecting-ip") or request.headers.get("x-real-ip")
-    source_ip = fwd or client_ip
+    source_ip = client_ip(request)
 
     with transaction() as conn:
         result = ic.handle_postback(conn, network_code=network_code, raw=raw,

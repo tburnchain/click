@@ -15,85 +15,89 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import re
 from typing import Any
 
-# ── 어휘 풀(각 15~25개) ──
-_ADJ = ["엄선한", "알뜰한", "트렌디한", "검증된", "특별한", "실속 있는", "인기 있는",
-        "합리적인", "믿을 수 있는", "세심하게 고른", "매일 새로워지는", "감각적인",
-        "가성비 좋은", "요즘 뜨는", "손이 가는", "만족도 높은", "취향 저격", "발빠른",
-        "똑똑한", "프리미엄", "실용적인", "센스 있는"]
-_BENEFIT = ["최저가", "오늘의 특가", "빠른 발송", "큐레이션", "실사용 후기", "한정 혜택",
-            "무료배송", "즉시 할인", "적립 혜택", "베스트 아이템", "추천 상품", "인기 랭킹"]
-_ANGLE = ["당신의 취향을 아는", "발품 팔 필요 없는", "시간을 아껴주는", "지갑을 지켜주는",
-          "고르는 재미가 있는", "매일 들르고 싶은", "믿고 사는", "실패 없는 선택의",
-          "가격 비교가 끝나는", "트렌드를 앞서가는", "합리적 소비를 위한", "덕후가 인정한"]
-_AUDIENCE = ["실속파", "트렌드세터", "알뜰 쇼핑러", "바쁜 현대인", "첫 구매자", "단골 고객",
-             "선물 고민러", "가성비족", "얼리어답터", "취향 뚜렷한 당신"]
+# ── 어휘 풀 ──
+# 모르는 사실은 쓰지 않는다: 최저가·무료배송·할인·실사용 후기·판매량·검증 같은 말은
+# 데이터로 뒷받침할 수 없고, 거짓이면 표시광고법 위반이 된다.
+_ADJ = ["골라 담은", "차분히 정리한", "한눈에 보는", "취향으로 고른", "꾸준히 다듬는",
+        "보기 쉽게 모은", "부담 없이 둘러보는", "하나씩 고른", "군더더기 없는", "알차게 담은",
+        "종류별로 나눈", "가볍게 훑어보는", "주제별로 묶은", "새로 정리한", "편하게 고르는",
+        "찾기 쉬운", "간결한", "깔끔한", "실용적인", "담백한"]
+_BENEFIT = ["상품 모음", "가격 정보", "추천 상품", "새로 들어온 상품", "분류별 상품", "브랜드별 상품",
+            "상품 비교", "구매처 안내", "상품 소개", "고른 상품"]
+_ANGLE = ["취향대로 고르는", "비교하며 고르는", "시간을 아껴 주는", "천천히 둘러보는",
+          "고르는 재미가 있는", "자주 들르고 싶은", "가격을 먼저 보여 주는", "필요한 것만 담은",
+          "분류가 잘 된", "처음 와도 쉬운", "한곳에서 살펴보는", "이것저것 견줘 보는"]
+_AUDIENCE = ["선물을 고르는 분", "처음 사는 분", "가격을 견주는 분", "바쁜 분", "취향이 뚜렷한 분",
+             "새 상품이 궁금한 분", "꼼꼼히 고르는 분", "가볍게 둘러보는 분"]
 _KIND_WORD = {
-    "shopping": "쇼핑몰", "deal": "핫딜", "ranking": "베스트 랭킹", "boutique": "셀렉트샵",
-    "search": "검색 포탈", "directory": "가격비교", "coupon": "쿠폰 혜택", "blog": "리뷰 블로그",
+    "shopping": "쇼핑몰", "deal": "특가 매장", "ranking": "추천 순위", "boutique": "셀렉트샵",
+    "search": "상품 검색", "directory": "가격비교", "coupon": "혜택 모음", "blog": "상품 블로그",
     "article": "매거진", "enterprise": "브랜드몰", "general": "링크 모음", "mixed": "종합 허브",
-    "google_ads": "특가 랜딩",
+    "google_ads": "상품 안내",
 }
 _KIND_VERB = {
-    "shopping": "쇼핑하세요", "deal": "지금 챙기세요", "ranking": "순위로 확인하세요",
-    "boutique": "만나보세요", "search": "검색하세요", "directory": "비교하세요",
-    "coupon": "받아가세요", "blog": "후기로 확인하세요", "article": "읽어보세요",
-    "enterprise": "만나보세요", "general": "둘러보세요", "mixed": "탐색하세요",
-    "google_ads": "지금 확인하세요",
+    "shopping": "둘러보세요", "deal": "가격을 확인하세요", "ranking": "순위로 살펴보세요",
+    "boutique": "만나보세요", "search": "찾아보세요", "directory": "비교해 보세요",
+    "coupon": "확인해 보세요", "blog": "읽어보세요", "article": "읽어보세요",
+    "enterprise": "만나보세요", "general": "둘러보세요", "mixed": "둘러보세요",
+    "google_ads": "확인해 보세요",
 }
 
 _TITLE_PAT = [
-    "{title} · {adj} {kw} 셀렉션",
-    "{kw} 셀렉트 — {title}",
-    "{title} | {adj} {kindw}",
-    "{title} · {audience} 추천 {kindw}",
-    "{adj} {kw} 모음, {title}",
-    "{title} — {year} {kindw} 베스트",
-    "{kw} 큐레이션, {title}",
-    "{title}: {adj} {kw} 셀렉션",
+    "{title} · {adj} {kw}", "{kw} — {title}", "{title} | {adj} {kindw}",
+    "{title} · {angle} {kindw}", "{adj} {kw}, {title}", "{title} — {year} {kindw}",
+    "{title}: {adj} {kw}",
 ]
 _DESC_PAT = [
-    "{angle} {kindw} {title}. {adj} {kw}·{kw2} 셀렉션으로 지금 {verb}. {audience} 맞춤 큐레이션.",
-    "{title} — {adj} {kw}·{kw2} 셀렉션을 {audience}에게. {angle} 큐레이션, 지금 {verb}.",
-    "{adj} {kw}부터 {kw2}까지 — {title}에서 {angle} 셀렉션을 경험하세요. 매일 업데이트되는 추천 아이템.",
-    "{audience} 맞춤 {title}. {kw}·{kw2} 중 {angle} 상품만 골라 담았습니다. 지금 {verb}.",
-    "{title} — {adj} {kindw}. {angle} 셀렉션과 {kw} 정보를 한 번에. 지금 바로 {verb}.",
+    "{angle} {kindw} {title}. {adj} {kw}, {kw2}까지 한곳에서 {verb}.",
+    "{title}에 {adj} {kw}, {kw2}이(가) 있습니다. {audience}께 맞춰 정리했으니 {verb}.",
+    "{adj} {kw}부터 {kw2}까지 {title}에서 {verb}. {angle} {kindw}입니다.",
+    "{audience}을 위한 {title}. {kw}, {kw2}을(를) {angle} 방식으로 담았습니다.",
+    "{title} — {angle} {kindw}. {adj} {kw}, {kw2} 순서로 {verb}.",
 ]
 _HERO_TITLE_PAT = [
-    "{adj} {kw}, 지금 {title}에서", "{title}의 {adj} {kindw}", "오늘의 {kw}, 지금 {verb}",
-    "{angle} {kindw}", "{adj} {kw} 셀렉션", "{audience}의 {kindw}", "{kw} 셀렉션은 여기서",
-    "{title} {adj} 컬렉션",
+    "{adj} {kw}", "{angle} {kindw}", "{title}의 {kw}", "{adj} {kindw}, {title}",
+    "{title}에서 고른 것들", "{audience}을 위한 {kindw}",
 ]
 _HERO_SUB_PAT = [
-    "{angle} 셀렉션으로 실패 없이 {verb}.", "{adj} {kw}·{kw2} 셀렉션을 한곳에서.",
-    "매일 새로워지는 {kindw}, {audience} 맞춤.", "{kw} · {adj} 큐레이션.",
-    "발품은 그만 — {angle} 추천만 담았습니다.", "{audience}가 만족한 {adj} {kindw}.",
+    "{adj} {kw}, {kw2}까지 한곳에 모았습니다.", "{audience}을 위해 정리했습니다. 천천히 {verb}.",
+    "{angle} {kindw}입니다.", "마음에 드는 상품을 누르면 판매처로 이어집니다.",
+    "{kw}, {kw2} 순서로 {verb}.",
 ]
 _ABOUT_PAT = [
-    "{title}은(는) {angle} {kindw}입니다. {adj} {kw}·{kw2} 셀렉션을 엄선해 {audience}가 고르는 수고를 덜어드립니다. 검증된 판매처의 상품만 소개하며, 인기·신선도·가격을 함께 고려해 매일 셀렉션을 업데이트합니다.",
-    "복잡한 비교는 그만. {title}은(는) {adj} {kw} 셀렉션을 {angle} 방식으로 정리한 {kindw}입니다. {audience}의 취향과 예산에 맞춘 추천으로, 클릭 한 번에 원하는 상품을 지금 {verb}.",
-    "{audience} 맞춤 {title}. 수많은 {kw} 중 {angle} 상품만 선별했습니다. {adj} 큐레이션과 투명한 가격 정보로, 후회 없는 선택을 돕는 {kindw}입니다.",
+    "{title}은(는) {angle} {kindw}입니다. {adj} {kw}, {kw2}을(를) 담았고, 가격은 판매처 정보를 정기적으로 확인해 표시합니다.",
+    "{title}은(는) {audience}을 위해 {kw}을(를) 정리한 {kindw}입니다. 상품을 누르면 판매처로 이동하며 결제는 판매처에서 이뤄집니다.",
+    "{adj} {kw}, {kw2}을(를) 한곳에서 볼 수 있는 {kindw}입니다. {title}은(는) 판매를 직접 하지 않고 상품과 판매처를 소개합니다.",
 ]
 _USP_POOL = [
-    "🔎 {angle} 큐레이션", "💰 {kw} 혜택 정리", "🚚 검증된 판매처만", "⭐ 실사용 후기 반영",
-    "🆕 매일 셀렉션 업데이트", "🎯 {audience} 맞춤 추천", "🛡️ 안전 결제 안내", "📊 인기·가격 종합 랭킹",
-    "🎁 오늘의 한정 혜택", "🧭 발품 없는 비교",
+    "{angle} 구성", "{kw} 정리", "판매처로 바로 이동", "분류별 보기", "정기적으로 갱신하는 가격 정보",
+    "휴대폰에서도 편한 화면",
 ]
 _FAQ_POOL = [
-    ("{title}은(는) 어떤 곳인가요?",
-     "{title}은(는) {angle} {kindw}로, {adj} {kw} 셀렉션을 {audience}에게 소개합니다."),
-    ("가격 정보는 최신인가요?",
-     "각 판매처 데이터를 주기적으로 수집해 표시하며, 구매 전 판매처에서 최종 가격을 확인할 수 있습니다."),
-    ("어떤 기준으로 상품을 고르나요?",
-     "인기도·신선도·가격을 함께 고려해 {angle} 상품만 선별하고, 셀렉션을 꾸준히 업데이트합니다."),
-    ("구매는 어디서 이뤄지나요?",
-     "‘구매하기’ 링크로 해당 판매처에서 결제합니다. 일부 링크는 제휴 활동으로 수수료를 받을 수 있습니다."),
-    ("{kw} 정보는 어디서 확인하나요?",
-     "상품 상세에서 {kw}·{kw2} 정보를 확인하고, 판매처 페이지에서 적용해 구매하시면 됩니다."),
-    ("모바일에서도 잘 보이나요?",
-     "반응형으로 제작되어 PC·모바일 어디서든 최적화된 화면으로 {verb}."),
+    ("{title}은(는) 어떤 곳인가요?", "{title}은(는) {angle} {kindw}입니다. {adj} {kw}, {kw2}을(를) 소개합니다."),
+    ("가격 정보는 언제 것인가요?",
+     "판매처 데이터를 정기적으로 수집해 표시합니다. 실제 가격은 판매처에서 다를 수 있으니 결제 전에 확인해 주세요."),
+    ("상품은 어떻게 고르나요?", "{title} 운영자가 정한 분류와 조건에 맞는 상품을 진열합니다."),
+    ("구매는 어디서 하나요?",
+     "상품을 누르면 판매처로 이동하고, 주문과 결제는 판매처에서 합니다. 링크는 제휴 링크이며 구매하면 운영자가 수수료를 받을 수 있습니다."),
+    ("배송이나 환불은 어디에 문의하나요?", "주문을 받은 판매처에 문의해 주세요. {title}은(는) 직접 판매하지 않습니다."),
+    ("휴대폰에서도 볼 수 있나요?", "네, 휴대폰과 PC 화면에 맞춰 보입니다."),
 ]
+
+
+_JOSA = {"은(는)": ("은", "는"), "이(가)": ("이", "가"), "을(를)": ("을", "를")}
+
+
+def _josa(text: str) -> str:
+    """'정보을(를)' → '정보를' — 앞 글자 받침에 맞춘다. 한글이 아니면 받침 없는 쪽."""
+    def pick(m: re.Match[str]) -> str:
+        code = ord(m[1]) - 0xAC00
+        has_final = 0 <= code < 11172 and code % 28 != 0
+        return m[1] + _JOSA[m[2]][0 if has_final else 1]
+    return re.sub(r"(.)(은\(는\)|이\(가\)|을\(를\))", pick, text)
 
 
 def _rng(seed: str) -> random.Random:
@@ -114,7 +118,7 @@ def generate_profile(seed: str, title: str, kind: str, *, year: int = 2026) -> d
            "angle": angle, "audience": audience, "kindw": kindw, "verb": verb, "year": year}
 
     def fmt(pat: str) -> str:
-        return pat.format(**ctx)
+        return _josa(pat.format(**ctx))
 
     seo_title = fmt(r.choice(_TITLE_PAT))[:60]
     seo_desc = fmt(r.choice(_DESC_PAT))[:158]
@@ -123,7 +127,7 @@ def generate_profile(seed: str, title: str, kind: str, *, year: int = 2026) -> d
     about = fmt(r.choice(_ABOUT_PAT))
     usps = [fmt(p) for p in r.sample(_USP_POOL, 3)]
     faq = [(fmt(q), fmt(a)) for q, a in r.sample(_FAQ_POOL, 3)]
-    # 키워드: 벤치마크 어휘를 섞어 유일 조합
+    # 키워드
     kws = [title, kw, kw2, kindw, angle.replace(" ", ""), audience, adj]
     r.shuffle(kws)
 

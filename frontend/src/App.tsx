@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "./api";
+import { getToken, memberApi } from "./auth";
 import { Mark } from "./Logo";
 import type { Category, Facet, Filters, Network, Offer, Opportunity, Summary } from "./types";
 import { KpiStrip } from "./components/KpiStrip";
@@ -30,6 +31,8 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Offer | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [operator, setOperator] = useState(false);
+  useEffect(() => { if (getToken()) memberApi.me().then((m) => setOperator(m.is_operator)).catch(() => {}); }, []);
 
   const netName = useMemo(() => {
     const m = new Map(networks.map((n) => [n.code, n.display_name]));
@@ -72,7 +75,7 @@ export function App() {
       <KpiStrip summary={summary} />
 
       <div className="tabs">
-        {([["offers", "상품 탐색"], ["rankings", "수익성 랭킹"], ["map", "기회 지도"], ["alerts", "기회 알림"], ["crawl", "크롤링 관리"]] as [Tab, string][]).map(([t, label]) => (
+        {([["offers", "상품 탐색"], ["rankings", "수익성 랭킹"], ["map", "기회 지도"], ["alerts", "기회 알림"], ...(operator ? [["crawl", "수집 관리"]] : [])] as [Tab, string][]).map(([t, label]) => (
           <button key={t} className={`tab ${tab === t ? "active" : ""}`} aria-pressed={tab === t} onClick={() => setTab(t)}>{label}</button>
         ))}
       </div>

@@ -7,19 +7,22 @@
   4) refresh_metrics    : 파트너 일별 집계 + 베이지안 보정 지표 갱신
   5) rescore_partners   : 종합 스코어·티어 재산정(히스테리시스)
   6) run_fraud_scan     : 부정 신호 탐지·적재
-  7) build_settlement   : 기간 정산 생성(다단계 배분·보류·최소지급)
+  7) build_settlement   : 정산 생성(다단계 배분·환수·보류 해제·이월) → 확정 → 지급 기록
 각 단계는 멱등이며, 어트리뷰션 모델을 바꾸면 3)부터 소급 재계산할 수 있다.
 """
 
 from __future__ import annotations
 
 import hashlib
+import hmac
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from psycopg import Connection
 
+from gamdap.config import get_settings
+from gamdap.growth import conversions as cvs
 from gamdap.growth import fraud as fr
 from gamdap.growth import scoring as sc
 from gamdap.growth.attribution import Touch, attribute, credit_amounts
@@ -40,11 +43,12 @@ DEFAULT_MODEL = "time_decay"
 LOOKBACK_DAYS = 30
 
 
-def _hash(value: str | None, salt: str = "tburn") -> str | None:
-    """개인정보(IP/UA)는 원문 대신 솔트 해시만 저장."""
+def _hash(value: str | None) -> str | None:
+    """개인정보(IP/UA)는 원문 대신 서버 비밀키로 만든 해시만 저장(사전 대입으로 못 되돌린다)."""
     if not value:
         return None
-    return hashlib.sha256(f"{salt}:{value}".encode()).hexdigest()[:32]
+    return hmac.new(get_settings().app_secret.encode(), value.encode(),
+                    hashlib.sha256).hexdigest()[:32]
 
 
 # ─────────────────────────────────────────────────────────────
@@ -52,7 +56,17 @@ def _hash(value: str | None, salt: str = "tburn") -> str | None:
 # ─────────────────────────────────────────────────────────────
 def register_partner(conn: Connection, *, tenant_id: int, display_name: str,
                      parent_id: int | None = None, kind: str = "partner") -> dict:
-    """파트너 생성. path/depth 를 부모로부터 유도해 하위트리 조회를 O(index) 로."""
+    """파트너 생성. path/depth 를 부모로부터 유도해 하위트리 조회를 O(index) 로.
+
+    이미 파트너인 회원이면 이름만 고친다. 상위 관계를 다시 쓰면 하위 트리의 경로가
+    통째로 어긋나고 오버라이드가 엉뚱한 사람에게 간다.
+    """
+    existing = conn.execute("SELECT id, path, depth FROM core.partners WHERE tenant_id=%s",
+                            (tenant_id,)).fetchone()
+    if existing:
+        conn.execute("UPDATE core.partners SET display_name=%s WHERE id=%s",
+                     (display_name, existing["id"]))
+        return dict(existing)
     parent_path, parent_depth = "/", -1
     if parent_id:
         row = conn.execute("SELECT path, depth FROM core.partners WHERE id=%s",
@@ -73,6 +87,15 @@ def register_partner(conn: Connection, *, tenant_id: int, display_name: str,
     return {"id": new["id"], "path": path, "depth": parent_depth + 1}
 
 
+def ensure_partner(conn: Connection, tenant_id: int) -> int:
+    """회원의 파트너 번호. 없으면 만든다(가게를 세운 회원은 모두 파트너다)."""
+    row = conn.execute("SELECT id FROM core.partners WHERE tenant_id=%s", (tenant_id,)).fetchone()
+    if row:
+        return int(row["id"])
+    t = conn.execute("SELECT name FROM core.tenants WHERE id=%s", (tenant_id,)).fetchone()
+    return int(register_partner(conn, tenant_id=tenant_id, display_name=t["name"])["id"])
+
+
 def house_partner_id(conn: Connection) -> int:
     row = conn.execute("SELECT id FROM core.partners WHERE kind='house' ORDER BY id LIMIT 1").fetchone()
     if not row:
@@ -89,7 +112,7 @@ def record_touchpoint(conn: Connection, *, visitor_id: str, partner_id: int | No
                       device: str | None = None, country: str | None = None,
                       ip: str | None = None, user_agent: str | None = None,
                       session_id: str | None = None, is_bot: bool = False,
-                      click_token: str | None = None) -> int:
+                      click_token: str | None = None, payout_mode: str | None = None) -> int:
     """클릭 1건을 불변 이벤트로 적재. IP/UA 는 해시만 저장한다.
 
     click_token 은 나가는 제휴 딥링크에 subid 로 심어지고, 네트워크가 전환 보고 시
@@ -99,36 +122,12 @@ def record_touchpoint(conn: Connection, *, visitor_id: str, partner_id: int | No
     token = click_token or new_click_token()
     row = conn.execute(
         "INSERT INTO core.touchpoints (visitor_id, session_id, partner_id, site_id, offer_id, "
-        "network_id, channel, device, country, ip_hash, ua_hash, is_bot, click_token) "
-        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+        "network_id, channel, device, country, ip_hash, ua_hash, is_bot, click_token, payout_mode) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
         (visitor_id, session_id, partner_id, site_id, offer_id, network_id, channel,
          device, (country or "")[:2] or None, _hash(ip), _hash(user_agent), is_bot,
-         token)).fetchone()
+         token, payout_mode)).fetchone()
     return row["id"]
-
-
-def tracked_link(conn: Connection, *, landing_url: str, network_id: int | None,
-                 click_token: str, member_tracking: dict | None = None) -> str:
-    """딥링크에 회원 제휴코드 + 우리 클릭토큰을 함께 주입한다.
-
-    회원 코드는 '수익이 누구 계좌로 가는가', 클릭토큰은 '어느 파트너 실적인가'를
-    결정한다. 둘은 다른 축이므로 함께 실린다.
-    """
-    from gamdap.growth.postback import inject_click_token
-    from gamdap.members.affiliate import apply_affiliate
-
-    url = landing_url
-    click_param = None
-    if network_id:
-        row = conn.execute(
-            "SELECT n.tracking_param, cs.click_param FROM core.networks n "
-            "LEFT JOIN core.conversion_sources cs ON cs.network_id = n.id "
-            "WHERE n.id=%s", (network_id,)).fetchone()
-        if row:
-            if member_tracking:
-                url = apply_affiliate(url, row["tracking_param"], member_tracking) or url
-            click_param = row["click_param"] or "subid"
-    return inject_click_token(url, click_param or "subid", click_token) or url
 
 
 def record_conversion(conn: Connection, *, visitor_id: str, network_id: int | None,
@@ -137,13 +136,14 @@ def record_conversion(conn: Connection, *, visitor_id: str, network_id: int | No
                       commission_amount: Decimal | None = None,
                       commission_krw: Decimal | None = None,
                       status: str = "pending", raw: dict | None = None) -> int | None:
-    """전환 적재(멱등). 같은 (network, order_ref) 는 중복 적재하지 않는다."""
+    """전환 적재(멱등). 같은 (network, order_ref) 는 새로 넣지 않고 상태·금액만 반영한다."""
     import json
-    if order_ref and network_id:
-        dup = conn.execute(
-            "SELECT id FROM core.conversions WHERE network_id=%s AND order_ref=%s LIMIT 1",
-            (network_id, order_ref)).fetchone()
+    if order_ref:
+        cvs.lock_order(conn, network_id, order_ref)
+        dup = cvs.find_order(conn, network_id, order_ref)
         if dup:
+            cvs.apply_update(conn, dup, status=status, gross_amount=gross_amount,
+                             commission_amount=commission_amount, commission_krw=commission_krw)
             return dup["id"]
     row = conn.execute(
         "INSERT INTO core.conversions (visitor_id, network_id, offer_id, order_ref, "
@@ -174,9 +174,14 @@ def run_attribution(conn: Connection, *, model: str = DEFAULT_MODEL,
     convs = conn.execute(
         "SELECT c.id, c.occurred_at, c.visitor_id, COALESCE(c.commission_krw,0) AS krw "
         "FROM core.conversions c "
-        "WHERE NOT EXISTS (SELECT 1 FROM core.attributions a "
+        "WHERE c.status <> 'rejected' "
+        "  AND NOT EXISTS (SELECT 1 FROM core.attributions a "
         "                  WHERE a.conversion_id=c.id AND a.model=%s) "
-        "ORDER BY c.occurred_at DESC LIMIT %s", (model, limit)).fetchall()
+        # 경로가 없는 전환은 배분할 수 없다. 대기열에 남기면 뒤의 전환을 영영 막는다.
+        "  AND EXISTS (SELECT 1 FROM core.touchpoints t WHERE t.visitor_id=c.visitor_id "
+        "              AND NOT t.is_bot AND t.occurred_at <= c.occurred_at "
+        "              AND t.occurred_at >= c.occurred_at - make_interval(days => %s)) "
+        "ORDER BY c.occurred_at DESC LIMIT %s", (model, lookback_days, limit)).fetchall()
 
     attributed = 0
     credited_total = _ZERO
@@ -242,6 +247,9 @@ def refresh_metrics(conn: Connection, *, day: date | None = None,
         "       COALESCE(at.convs,0) convs, COALESCE(at.rev,0) rev "
         "FROM tp FULL OUTER JOIN at ON at.partner_id = tp.partner_id",
         {"d": target, "m": model}).fetchall()
+
+    # 전환이 반려되어 실적이 사라진 파트너의 옛 숫자가 남지 않도록 그날 치를 새로 쓴다
+    conn.execute("DELETE FROM core.partner_metrics_daily WHERE day=%s", (target,))
 
     # 모집단 사전분포(수축용)
     stats = [sc.PartnerStats(partner_id=r["partner_id"], clicks=r["clicks"],
@@ -367,6 +375,14 @@ def run_fraud_scan(conn: Connection, *, window_days: int = 7) -> int:
             hours=hours, ip_hashes=ips, recent_clicks=recent, baseline_hourly=baseline,
             cvr=cvr, population_cvr=population_cvr, clicks=clicks, bot_clicks=bots)
         for s in signals:
+            # 같은 신호가 아직 열려 있으면 갱신만 한다(매일 같은 경고가 쌓이지 않게)
+            if conn.execute(
+                    "UPDATE core.fraud_signals SET severity=%s, score=%s, evidence=%s::jsonb, "
+                    "detected_at=now() WHERE partner_id=%s AND kind=%s AND resolved_at IS NULL",
+                    (s.severity, round(s.score, 4), json.dumps(s.evidence, ensure_ascii=False),
+                     pid, s.kind)).rowcount:
+                found += 1
+                continue
             conn.execute(
                 "INSERT INTO core.fraud_signals (partner_id, kind, severity, score, evidence) "
                 "VALUES (%s,%s,%s,%s,%s::jsonb)",
@@ -389,118 +405,196 @@ def _partner_nodes(conn: Connection) -> dict[int, PartnerNode]:
             for r in rows}
 
 
-def _contract_for(conn: Connection, partner_id: int, tier: str) -> Contract:
-    """파트너의 적용 계약. 없으면 티어 기본값(계약 미체결도 정산 가능)."""
-    rows = conn.execute(
-        "SELECT id, scope, revenue_share, override_rates, holdback_rate, holdback_days, "
-        "       min_payout_krw, priority FROM core.consignment_contracts "
-        "WHERE partner_id=%s AND status='active' "
-        "  AND effective_from <= CURRENT_DATE "
-        "  AND (effective_to IS NULL OR effective_to >= CURRENT_DATE) "
-        "ORDER BY priority", (partner_id,)).fetchall()
-    picked = resolve_contract([dict(r) for r in rows]) if rows else None
-    if picked:
-        return Contract(
-            partner_id=partner_id,
-            revenue_share=Decimal(str(picked["revenue_share"])),
-            override_rates=tuple(Decimal(str(x)) for x in (picked["override_rates"] or [])),
-            holdback_rate=Decimal(str(picked["holdback_rate"])),
-            holdback_days=picked["holdback_days"],
-            min_payout_krw=Decimal(str(picked["min_payout_krw"])),
-        )
-    # 티어별 기본 배분율 — 상위 티어일수록 파트너 몫이 크다(성과 인센티브)
-    default_share = {"bronze": "0.50", "silver": "0.60", "gold": "0.70",
-                     "platinum": "0.78", "diamond": "0.85"}.get(tier, "0.50")
-    return Contract(partner_id=partner_id, revenue_share=Decimal(default_share),
-                    override_rates=(Decimal("0.05"), Decimal("0.02")),
-                    holdback_rate=Decimal("0.10"), holdback_days=30,
-                    min_payout_krw=Decimal("10000"))
+class SettlementError(ValueError):
+    pass
+
+
+_DEFAULT_SHARE = {"bronze": "0.50", "silver": "0.60", "gold": "0.70",
+                  "platinum": "0.78", "diamond": "0.85"}
+
+
+class _Contracts:
+    """파트너별 적용 계약. 한 번 정산하는 동안 같은 계약을 다시 읽지 않는다."""
+
+    def __init__(self, conn: Connection) -> None:
+        self._conn = conn
+        self._rows: dict[int, list[dict]] = {}
+        self._tier: dict[int, tuple[str, str]] = {}
+
+    def partner(self, partner_id: int) -> tuple[str, str]:
+        if partner_id not in self._tier:
+            r = self._conn.execute("SELECT tier, status FROM core.partners WHERE id=%s",
+                                   (partner_id,)).fetchone()
+            self._tier[partner_id] = (r["tier"], r["status"])
+        return self._tier[partner_id]
+
+    def get(self, partner_id: int, on: date, *, network_id: int | None = None,
+            category: str | None = None, offer_type: str | None = None) -> Contract:
+        """전환이 일어난 날 유효했던 계약. 없으면 등급 기본값."""
+        if partner_id not in self._rows:
+            self._rows[partner_id] = [dict(r) for r in self._conn.execute(
+                "SELECT id, scope, revenue_share, override_rates, holdback_rate, holdback_days, "
+                "       min_payout_krw, priority, effective_from, effective_to "
+                "FROM core.consignment_contracts WHERE partner_id=%s AND status='active'",
+                (partner_id,)).fetchall()]
+        live = [c for c in self._rows[partner_id]
+                if c["effective_from"] <= on and (c["effective_to"] is None or c["effective_to"] >= on)]
+        picked = resolve_contract(live, network_id=network_id, category=category,
+                                  offer_type=offer_type) if live else None
+        if picked:
+            return Contract(
+                partner_id=partner_id,
+                revenue_share=Decimal(str(picked["revenue_share"])),
+                override_rates=tuple(Decimal(str(x)) for x in (picked["override_rates"] or [])),
+                holdback_rate=Decimal(str(picked["holdback_rate"])),
+                holdback_days=picked["holdback_days"],
+                min_payout_krw=Decimal(str(picked["min_payout_krw"])))
+        return Contract(partner_id=partner_id,
+                        revenue_share=Decimal(_DEFAULT_SHARE.get(self.partner(partner_id)[0], "0.50")),
+                        override_rates=(Decimal("0.05"), Decimal("0.02")),
+                        holdback_rate=Decimal("0.10"), holdback_days=30,
+                        min_payout_krw=Decimal("10000"))
+
+
+_SETTLE_LOCK = 7204026
 
 
 def build_settlement(conn: Connection, *, period_start: date, period_end: date,
                      model: str = DEFAULT_MODEL) -> dict:
-    """기간 정산 생성. 파트너별 귀속액을 계약대로 배분해 지급액을 확정한다.
+    """정산 초안을 만든다.
 
-    불변식: 배분 합계 = 귀속 수수료 총액(하우스가 잔차 흡수).
+    전환 하나하나가 원장 줄(ref_id=전환번호)로 남고, 그 줄이 '이미 정산했는가'의 유일한
+    근거다. 그래서 기간을 겹치게 잡아도 두 번 지급되지 않고, 늦게 승인된 전환은 다음
+    정산에 자동으로 실리며, 반품·금액 정정은 지난 정산을 고치지 않고 이번 정산에서
+    환수·재계상된다.
+
+    불변식
+      Σ(원장 줄) = 승인된 위탁 전환의 수수료 총액 (하우스가 잔차 흡수)
+      share + override − holdback + adjust = payable + carried
     """
+    conn.execute("SELECT pg_advisory_xact_lock(%s)", (_SETTLE_LOCK,))
+    fixed = conn.execute(
+        "SELECT count(*) n FROM core.settlements WHERE period_start=%s AND period_end=%s "
+        "AND status IN ('confirmed','paid')", (period_start, period_end)).fetchone()["n"]
+    if fixed:
+        raise SettlementError("이미 확정된 기간입니다. 이후 변동분은 다음 기간 정산에 자동으로 실립니다")
+    # 같은 기간 초안은 버리고 다시 만든다(이월·보류 연결은 FK 가 되돌린다)
+    conn.execute("DELETE FROM core.settlements WHERE period_start=%s AND period_end=%s "
+                 "AND status IN ('draft','void')", (period_start, period_end))
+
     nodes = _partner_nodes(conn)
     house = house_partner_id(conn)
+    contracts = _Contracts(conn)
 
-    rows = conn.execute(
-        "SELECT a.partner_id, p.tier, sum(a.credited_krw) gross "
-        "FROM core.attributions a JOIN core.partners p ON p.id=a.partner_id "
-        "WHERE a.model=%s AND a.conversion_at::date BETWEEN %s AND %s "
-        "  AND a.partner_id IS NOT NULL AND p.status='active' "
-        "GROUP BY 1,2 HAVING sum(a.credited_krw) > 0", (model, period_start, period_end)).fetchall()
+    # 이미 원장에 실린 금액(전환 × 파트너)
+    booked: dict[int, dict[int, Decimal]] = {}
+    for r in conn.execute(
+            "SELECT l.ref_id, s.partner_id, sum(l.amount_krw) amt "
+            "FROM core.settlement_lines l JOIN core.settlements s ON s.id=l.settlement_id "
+            "WHERE s.status<>'void' AND l.ref_id IS NOT NULL "
+            "AND l.kind IN ('attribution','override','reversal') "
+            "GROUP BY 1,2 HAVING sum(l.amount_krw)<>0").fetchall():
+        booked.setdefault(r["ref_id"], {})[r["partner_id"]] = Decimal(str(r["amt"]))
 
-    # 파트너별 누계(자기 몫 + 하위로부터의 오버라이드)
-    share_of: dict[int, Decimal] = {}
-    override_of: dict[int, Decimal] = {}
-    gross_of: dict[int, Decimal] = {}
-    lines: list[tuple] = []
+    # 실려야 하는 금액. 회원 코드로 나간 판매(direct)는 네트워크가 회원에게 직접 주므로 제외.
+    wanted: dict[int, list[dict]] = {}
+    for r in conn.execute(
+            "SELECT c.id, c.occurred_at::date AS day, c.network_id, o.offer_type, "
+            "       o.raw_category, COALESCE(a.partner_id, %s) partner_id, sum(a.credited_krw) gross "
+            "FROM core.conversions c JOIN core.attributions a ON a.conversion_id=c.id AND a.model=%s "
+            "LEFT JOIN core.offers o ON o.id=c.offer_id "
+            "WHERE c.status IN ('approved','paid') AND c.payout_mode='consigned' "
+            "AND c.occurred_at::date <= %s GROUP BY 1,2,3,4,5,6 HAVING sum(a.credited_krw)>0",
+            (house, model, period_end)).fetchall():
+        wanted.setdefault(r["id"], []).append(dict(r))
+
+    lines: dict[int, list[tuple]] = {}     # partner → [(kind, amount, ref, source, memo)]
     total_gross = _ZERO
+    for cid in sorted(set(booked) | set(wanted)):
+        was = sum(booked.get(cid, {}).values(), _ZERO)
+        now_ = sum((Decimal(str(w["gross"])).quantize(QUANT) for w in wanted.get(cid, [])), _ZERO)
+        if was == now_:
+            continue
+        for pid, amt in booked.get(cid, {}).items():
+            lines.setdefault(pid, []).append(("reversal", -amt, cid, None, "반품·정정 환수"))
+        total_gross += now_ - was
+        for w in wanted.get(cid, []):
+            gross = Decimal(str(w["gross"])).quantize(QUANT)
+            contract = contracts.get(w["partner_id"], w["day"], network_id=w["network_id"],
+                                     category=w["raw_category"], offer_type=w["offer_type"])
+            if w["partner_id"] == house:
+                lines.setdefault(house, []).append(("attribution", gross, cid, None, None))
+                continue
+            for ln in split_commission(gross, contract=contract, nodes=nodes,
+                                       house_partner_id=house).lines:
+                if ln.amount:
+                    lines.setdefault(ln.partner_id, []).append(
+                        ("override" if ln.kind == "override" else "attribution", ln.amount, cid,
+                         w["partner_id"] if ln.partner_id != w["partner_id"] else None, None))
 
-    for r in rows:
-        pid = r["partner_id"]
-        gross = Decimal(str(r["gross"])).quantize(QUANT)
-        gross_of[pid] = gross
-        total_gross += gross
-        contract = _contract_for(conn, pid, r["tier"])
-        result = split_commission(gross, contract=contract, nodes=nodes, house_partner_id=house)
-        for ln in result.lines:
-            if ln.kind == "attribution":
-                share_of[ln.partner_id] = share_of.get(ln.partner_id, _ZERO) + ln.amount
-            elif ln.kind == "override":
-                override_of[ln.partner_id] = override_of.get(ln.partner_id, _ZERO) + ln.amount
-            else:
-                share_of[house] = share_of.get(house, _ZERO) + ln.amount
-            lines.append((ln.partner_id, ln.kind, ln.amount, ln.source_partner_id))
+    # 기한이 된 보류금과 지난 이월금
+    matured = _group(conn.execute(
+        "SELECT id, partner_id, holdback_krw amt FROM core.settlements "
+        "WHERE status IN ('confirmed','paid') AND holdback_krw>0 AND holdback_released_in IS NULL "
+        "AND holdback_release_on <= %s", (period_end,)).fetchall())
+    carried_in = _group(conn.execute(
+        "SELECT id, partner_id, carried_krw amt FROM core.settlements "
+        "WHERE status IN ('confirmed','paid') AND carried_krw<>0 AND carried_into IS NULL "
+        "AND period_end < %s", (period_end,)).fetchall())
 
     created = 0
     payable_total = _ZERO
-    for pid in set(share_of) | set(override_of):
-        tier_row = conn.execute("SELECT tier FROM core.partners WHERE id=%s", (pid,)).fetchone()
-        contract = _contract_for(conn, pid, tier_row["tier"] if tier_row else "bronze")
-        share = share_of.get(pid, _ZERO)
-        override = override_of.get(pid, _ZERO)
-        subtotal = share + override
-        payable, hold = apply_holdback(subtotal, contract)
-        # 최소지급액 미만은 전액 이월(다음 기수로) — 소액 송금비용 방지
-        carried = _ZERO
-        if payable < contract.min_payout_krw and pid != house:
-            carried, payable = payable, _ZERO
-
-        st = conn.execute(
+    for pid in sorted(set(lines) | set(matured)):
+        mine = lines.get(pid, [])
+        share = sum((a for k, a, *_ in mine if k == "attribution"), _ZERO)
+        override = sum((a for k, a, *_ in mine if k == "override"), _ZERO)
+        reversal = sum((a for k, a, *_ in mine if k == "reversal"), _ZERO)
+        contract = contracts.get(pid, period_end)
+        earned = share + override + reversal
+        hold = _ZERO
+        if pid != house and earned > 0:
+            _, hold = apply_holdback(earned, contract)
+        released = sum((x["amt"] for x in matured.get(pid, [])), _ZERO)
+        brought = sum((x["amt"] for x in carried_in.get(pid, [])), _ZERO)
+        payable = earned - hold + released + brought
+        carried, memo = _ZERO, None
+        if pid != house:
+            if contracts.partner(pid)[1] != "active":
+                carried, payable, memo = payable, _ZERO, "활동 정지 중 — 지급 보류"
+            elif payable < 0:
+                carried, payable, memo = payable, _ZERO, "환수액이 더 커서 다음 정산에서 차감"
+            elif payable < contract.min_payout_krw:
+                carried, payable = payable, _ZERO
+                memo = f"최소 지급액 {contract.min_payout_krw:,.0f}원 미만 — 이월"
+        sid = conn.execute(
             "INSERT INTO core.settlements (partner_id, period_start, period_end, gross_krw, "
-            "share_krw, override_krw, holdback_krw, payable_krw, status) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'draft') "
-            "ON CONFLICT (partner_id, period_start, period_end) DO UPDATE SET "
-            "  gross_krw=EXCLUDED.gross_krw, share_krw=EXCLUDED.share_krw, "
-            "  override_krw=EXCLUDED.override_krw, holdback_krw=EXCLUDED.holdback_krw, "
-            "  payable_krw=EXCLUDED.payable_krw, computed_at=now() RETURNING id",
-            (pid, period_start, period_end, gross_of.get(pid, _ZERO), share, override,
-             hold + carried, payable)).fetchone()
-        conn.execute("DELETE FROM core.settlement_lines WHERE settlement_id=%s", (st["id"],))
-        for lp, kind, amt, src in lines:
-            if lp != pid:
-                continue
-            conn.execute(
-                "INSERT INTO core.settlement_lines (settlement_id, kind, amount_krw, "
-                "source_partner_id) VALUES (%s,%s,%s,%s)",
-                (st["id"], "attribution" if kind in ("attribution", "house") else "override",
-                 amt, src))
-        if hold > 0:
-            conn.execute(
-                "INSERT INTO core.settlement_lines (settlement_id, kind, amount_krw, memo) "
-                "VALUES (%s,'holdback',%s,%s)",
-                (st["id"], -hold, f"{contract.holdback_days}일 보류(반품 대비)"))
-        if carried > 0:
-            conn.execute(
-                "INSERT INTO core.settlement_lines (settlement_id, kind, amount_krw, memo) "
-                "VALUES (%s,'adjust',%s,%s)",
-                (st["id"], -carried, f"최소지급액 {contract.min_payout_krw} 미만 → 이월"))
+            "share_krw, override_krw, holdback_krw, adjust_krw, carried_krw, payable_krw, "
+            "holdback_release_on, status) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'draft') "
+            "RETURNING id",
+            (pid, period_start, period_end, earned, share, override, hold,
+             reversal + released + brought, carried, payable,
+             period_end + timedelta(days=contract.holdback_days) if hold else None)).fetchone()["id"]
+        out = list(mine)
+        if hold:
+            out.append(("holdback", -hold, None, None, f"{contract.holdback_days}일 보류(반품 대비)"))
+        out += [("holdback_release", x["amt"], None, None, f"정산 {x['id']}번 보류 해제")
+                for x in matured.get(pid, [])]
+        out += [("adjust", x["amt"], None, None, f"정산 {x['id']}번 이월")
+                for x in carried_in.get(pid, [])]
+        if carried:
+            out.append(("adjust", -carried, None, None, memo))
+        with conn.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO core.settlement_lines (settlement_id, kind, amount_krw, ref_id, "
+                "source_partner_id, memo) VALUES (%s,%s,%s,%s,%s,%s)",
+                [(sid, k, a, ref, src, m) for k, a, ref, src, m in out])
+        conn.execute("UPDATE core.settlements SET holdback_released_in=%s WHERE id=ANY(%s)",
+                     (sid, [x["id"] for x in matured.get(pid, [])]))
+        conn.execute("UPDATE core.settlements SET carried_into=%s WHERE id=ANY(%s)",
+                     (sid, [x["id"] for x in carried_in.get(pid, [])]))
         created += 1
-        payable_total += payable
+        if pid != house:
+            payable_total += payable
 
     log.info("growth.settlement_built", period=f"{period_start}~{period_end}",
              partners=created, gross=str(total_gross), payable=str(payable_total))
@@ -508,13 +602,73 @@ def build_settlement(conn: Connection, *, period_start: date, period_end: date,
             "period": f"{period_start}~{period_end}"}
 
 
+def _group(rows: Sequence[dict]) -> dict[int, list[dict]]:
+    out: dict[int, list[dict]] = {}
+    for r in rows:
+        out.setdefault(r["partner_id"], []).append({"id": r["id"], "amt": Decimal(str(r["amt"]))})
+    return out
+
+
+def transition_settlement(conn: Connection, settlement_id: int, action: str, *,
+                          payment_ref: str | None = None) -> dict:
+    """초안 → 확정 → 지급완료. 확정 뒤에는 금액이 바뀌지 않는다.
+
+    confirm : 해결 안 된 심각한 부정 신호가 있으면 막는다.
+    pay     : 실제 송금은 사람이 하고, 여기에는 송금 번호를 기록한다.
+    void    : 지급 전이고 뒤 정산이 이 정산의 이월·보류를 쓰지 않았을 때만.
+    """
+    conn.execute("SELECT pg_advisory_xact_lock(%s)", (_SETTLE_LOCK,))
+    st = conn.execute("SELECT * FROM core.settlements WHERE id=%s FOR UPDATE",
+                      (settlement_id,)).fetchone()
+    if st is None:
+        raise SettlementError("정산을 찾을 수 없습니다")
+    if action == "confirm":
+        if st["status"] != "draft":
+            raise SettlementError("초안만 확정할 수 있습니다")
+        risky = conn.execute(
+            "SELECT count(*) n FROM core.fraud_signals WHERE partner_id=%s AND severity='critical' "
+            "AND resolved_at IS NULL", (st["partner_id"],)).fetchone()["n"]
+        if risky:
+            raise SettlementError("확인하지 않은 부정 의심 신호가 있어 확정할 수 없습니다")
+        conn.execute("UPDATE core.settlements SET status='confirmed', confirmed_at=now() WHERE id=%s",
+                     (settlement_id,))
+    elif action == "pay":
+        if st["status"] != "confirmed":
+            raise SettlementError("확정된 정산만 지급 처리할 수 있습니다")
+        if st["payable_krw"] > 0 and not (payment_ref or "").strip():
+            raise SettlementError("송금 번호를 적어 주세요")
+        conn.execute("UPDATE core.settlements SET status='paid', paid_at=now(), payment_ref=%s "
+                     "WHERE id=%s", (payment_ref, settlement_id))
+    elif action == "void":
+        if st["status"] not in ("draft", "confirmed"):
+            raise SettlementError("이미 지급했거나 취소한 정산입니다")
+        if st["carried_into"] or st["holdback_released_in"]:
+            raise SettlementError("뒤 정산이 이 정산의 이월·보류금을 이미 사용했습니다")
+        conn.execute("UPDATE core.settlements SET status='void' WHERE id=%s", (settlement_id,))
+        conn.execute("UPDATE core.settlements SET carried_into=NULL WHERE carried_into=%s",
+                     (settlement_id,))
+        conn.execute("UPDATE core.settlements SET holdback_released_in=NULL "
+                     "WHERE holdback_released_in=%s", (settlement_id,))
+    else:
+        raise SettlementError("알 수 없는 처리입니다")
+    row = conn.execute("SELECT * FROM core.settlements WHERE id=%s", (settlement_id,)).fetchone()
+    return dict(row)
+
+
+METRIC_DAYS = 35   # 승인·반려가 며칠 뒤에 오므로 최근 구간을 매번 다시 센다
+
+
 def pipeline(conn_factory, *, day: date | None = None, model: str = DEFAULT_MODEL) -> dict:
-    """일일 운영 파이프라인 — 귀속 → 집계 → 스코어 → 부정탐지 순으로 실행."""
+    """일일 운영 파이프라인 — 환산 → 귀속 → 집계 → 스코어 → 부정탐지 순으로 실행."""
     out: dict = {}
     with conn_factory() as conn:
-        out["attribution"] = run_attribution(conn, model=model)
+        out["fx_filled"] = cvs.backfill_krw(conn)
     with conn_factory() as conn:
-        out["metrics"] = refresh_metrics(conn, day=day, model=model)
+        out["attribution"] = run_attribution(conn, model=model, limit=5000)
+    today = datetime.now(UTC).date()
+    days = [day] if day else [today - timedelta(days=i) for i in range(METRIC_DAYS, -1, -1)]
+    with conn_factory() as conn:
+        out["metrics"] = sum(refresh_metrics(conn, day=d, model=model) for d in days)
     with conn_factory() as conn:
         out["scored"] = rescore_partners(conn)
     with conn_factory() as conn:

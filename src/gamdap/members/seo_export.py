@@ -22,11 +22,25 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from typing import Any
 
 from gamdap.members import gads
 
 _DEF_BASE = "https://example.com"
+
+
+_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{3,8}$")
+
+
+def _primary(cfg: dict) -> str:
+    c = str(cfg.get("primary_color") or "")
+    return c if _COLOR_RE.match(c) else "#1f4fd8"
+
+
+def _ld(graph: list) -> str:
+    raw = json.dumps({"@context": "https://schema.org", "@graph": graph}, ensure_ascii=False)
+    return raw.replace("<", "\\u003c")
 
 
 def _price_str(p: dict) -> tuple[str, str] | None:
@@ -46,7 +60,7 @@ def _desc(data: dict) -> str:
     if not base:
         cats = [p.get("category") for p in data["products"] if p.get("category")]
         uniq = list(dict.fromkeys(cats))[:4]
-        base = f"{data['title']} — 엄선한 {data['product_count']}개 상품" + (
+        base = f"{data['title']} — 상품 {data['product_count']}개" + (
             f" ({', '.join(uniq)})" if uniq else "")
     return base[:157] + ("…" if len(base) > 157 else "")
 
@@ -78,11 +92,11 @@ def _faq(data: dict) -> list[tuple[str, str]]:
     title = data["title"]
     return [
         (f"{title}은(는) 어떤 사이트인가요?",
-         f"{title}은(는) 엄선한 {data['product_count']}개의 인기 상품을 한곳에서 비교·구매할 수 있는 큐레이션 쇼핑 사이트입니다."),
-        ("가격과 재고 정보는 최신인가요?",
-         "상품 가격·재고는 각 판매처 데이터를 주기적으로 수집해 표시하며, 구매하기를 누르면 실제 판매처에서 최종 확인할 수 있습니다."),
+         f"{title}은(는) 상품 {data['product_count']}개와 판매처를 소개하는 사이트입니다."),
+        ("가격 정보는 언제 것인가요?",
+         "코드를 내려받은 시점의 가격입니다. 실제 가격은 판매처에서 확인해 주세요."),
         ("구매는 어디서 이뤄지나요?",
-         "각 상품의 ‘구매하기’ 링크를 통해 해당 판매처로 이동하여 안전하게 결제합니다. 일부 링크는 제휴 활동으로 수수료를 받을 수 있습니다."),
+         "각 상품의 ‘판매처에서 보기’ 링크를 통해 판매처로 이동해 결제합니다. 링크는 제휴 링크이며 구매하면 운영자가 수수료를 받을 수 있습니다."),
     ]
 
 
@@ -105,7 +119,6 @@ def build_jsonld(data: dict, base_url: str, canonical: str) -> str:
         if pr:
             product["offers"] = {
                 "@type": "Offer", "price": pr[0], "priceCurrency": pr[1],
-                "availability": "https://schema.org/InStock",
                 "url": p.get("url") or canonical,
             }
         items.append({"@type": "ListItem", "position": i, "item": product})
@@ -132,7 +145,7 @@ def build_jsonld(data: dict, base_url: str, canonical: str) -> str:
         {"@type": "WebPage", "url": canonical,
          "speakable": {"@type": "SpeakableSpecification", "cssSelector": ["h1", ".seo-summary"]}},
     ]
-    return json.dumps({"@context": "https://schema.org", "@graph": graph}, ensure_ascii=False)
+    return _ld(graph)
 
 
 _CSS = """
@@ -180,16 +193,15 @@ def build_site_html(data: dict, *, base_url: str = _DEF_BASE, slug: str | None =
     canonical = canonical_url or f"{base_url.rstrip('/')}/site/{slug}"
     cfg = data.get("site_config") or {}
     owner = data.get("owner_info") or {}
-    primary = cfg.get("primary_color") or "#ff4d4f"
+    primary = _primary(cfg)
     hero_title = cfg.get("hero_title") or data["title"]
-    hero_sub = cfg.get("hero_subtitle") or owner.get("소개") or "엄선한 인기 상품을 한곳에서 비교·구매하세요."
+    hero_sub = cfg.get("hero_subtitle") or owner.get("소개") or "상품을 누르면 판매처로 이어집니다."
     biz = owner.get("상호") or data["title"]
     desc = _desc(data)
     og_image = next((p["thumbnail_url"] for p in data["products"] if p.get("thumbnail_url")), "")
     # 사이트별 독창적 타이틀(중복 회피) 우선
     title_tag = (cfg.get("seo_title") or f"{data['title']} · {hero_title}")[:65]
     e = html.escape
-    cats = list(dict.fromkeys([p["category"] for p in data["products"] if p.get("category")]))[:6]
     gads_head = gads.gtag_head(cfg)    # 구글광고 추적(설정 시)
     gads_body = gads.tracking_js(cfg)
     ads_loader = gads.adsense_loader(cfg)   # 애드센스(설정 시)
@@ -216,14 +228,13 @@ def build_site_html(data: dict, *, base_url: str = _DEF_BASE, slug: str | None =
             f'<a href="{detail}">{img}</a><div class="b">{brand}'
             f'<h3 class="name" itemprop="name"><a href="{detail}">{e(p["title"])}</a></h3>'
             f'<div itemprop="offers" itemscope itemtype="https://schema.org/Offer">{price_html}'
-            f'<link itemprop="availability" href="https://schema.org/InStock">'
             f'<meta itemprop="url" content="{buy}">'
             f'<a class="buy" href="{detail}">자세히 보기</a></div></div></article>'
         )
 
     faq_html = "".join(
         f"<details><summary>{e(q)}</summary><p>{e(a)}</p></details>" for q, a in _faq(data))
-    nav_html = "".join(f'<a href="#{e(c)}">{e(c)}</a>' for c in cats) or '<a href="#all">전체</a>'
+    nav_html = '<a href="#all">상품</a><a href="#faq">자주 묻는 질문</a>'
     cards = "".join(card(p) for p in data["products"])
 
     return f"""<!doctype html>
@@ -258,7 +269,7 @@ def build_site_html(data: dict, *, base_url: str = _DEF_BASE, slug: str | None =
 <body>
 <header class="site"><div class="wrap bar">
   <a class="logo" href="{e(canonical)}">{e(data['title'])}</a>
-  <nav class="main" aria-label="카테고리">{nav_html}</nav>
+  <nav class="main" aria-label="바로가기">{nav_html}</nav>
 </div></header>
 <section class="hero"><div class="wrap">
   <h1>{e(hero_title)}</h1>
@@ -269,11 +280,11 @@ def build_site_html(data: dict, *, base_url: str = _DEF_BASE, slug: str | None =
 <main class="wrap"><div class="sec-h"><h2 id="all">전체 상품 {data['product_count']}개</h2>
   <span>{e(biz)}</span></div>
   <div class="grid">{cards}</div>
-  <section class="faq"><h2>자주 묻는 질문</h2>{faq_html}</section>
+  <section class="faq" id="faq"><h2>자주 묻는 질문</h2>{faq_html}</section>
 </main>
 <footer class="site"><div class="wrap">
   <strong>{e(data['title'])}</strong>{f' · {e(biz)}' if biz != data['title'] else ''}
-  <div class="ftc">※ 일부 링크는 제휴 활동으로 수수료를 받을 수 있습니다. · Powered by TBURN.CLICK</div>
+  <div class="ftc">상품 링크는 제휴 링크이며, 구매하면 운영자가 수수료를 받을 수 있습니다. · Powered by TBURN.CLICK</div>
 </div></footer>
 {ad_bottom_html}
 {gads_body}
@@ -313,7 +324,7 @@ def build_llms_txt(data: dict, base_url: str, slug: str) -> str:
     lines = [
         f"# {data['title']}", "",
         f"> {_desc(data)}", "",
-        f"- 유형: 큐레이션 쇼핑 사이트 ({data.get('builder_name','')})",
+        f"- 유형: 제휴 상품 소개 사이트 ({data.get('builder_name','')})",
         f"- 상품 수: {data['product_count']}",
         f"- URL: {canonical}", "",
         "## 대표 상품",
@@ -323,15 +334,21 @@ def build_llms_txt(data: dict, base_url: str, slug: str) -> str:
         price = (f" — ₩{int(pr[0]):,}" if pr and pr[1] == "KRW"
                  else (f" — {pr[1]} {pr[0]}" if pr else ""))
         lines.append(f"- {p['title']}{price} ({p.get('url') or canonical})")
-    lines += ["", "## 고지", "일부 링크는 제휴 활동으로 수수료를 받을 수 있습니다."]
+    lines += ["", "## 고지", "상품 링크는 제휴 링크이며, 구매하면 운영자가 수수료를 받을 수 있습니다."]
     return "\n".join(lines) + "\n"
 
 
 def _product_desc(p: dict, site_title: str) -> str:
-    brand = f"{p['brand']} " if p.get("brand") else ""
-    cat = p.get("category") or "인기"
-    return (f"{brand}{p['title']} — {cat} 카테고리의 베스트셀러입니다. 검증된 품질과 합리적인 가격으로 "
-            f"많은 분들이 선택했습니다. 아래 ‘구매하기’로 판매처에서 최신 가격·재고를 확인하세요. ({site_title})")
+    """수집한 사실만으로 쓰는 상품 설명."""
+    parts = [x for x in (p.get("brand"), p.get("category")) if x]
+    pr = _price_str(p)
+    if pr:
+        parts.append(f"₩{int(pr[0]):,}" if pr[1] == "KRW" else f"{pr[1]} {pr[0]}")
+    if p.get("rating"):
+        parts.append(f"평점 {p['rating']}")
+    detail = f" ({', '.join(parts)})" if parts else ""
+    where = f"판매처는 {p['network']}이며, " if p.get("network") else ""
+    return f"{p['title']}{detail}. {where}가격과 재고는 판매처에서 확인하세요. {site_title}에서 소개합니다."
 
 
 def build_product_html(p: dict, data: dict, *, base_url: str = _DEF_BASE, slug: str | None = None,
@@ -340,7 +357,7 @@ def build_product_html(p: dict, data: dict, *, base_url: str = _DEF_BASE, slug: 
     slug = slug or data.get("slug") or "site"
     e = html.escape
     cfg = data.get("site_config") or {}
-    primary = cfg.get("primary_color") or "#ff4d4f"
+    primary = _primary(cfg)
     gads_head = gads.gtag_head(cfg)
     gads_body = gads.tracking_js(cfg)
     home = f"{base_url.rstrip('/')}/site/{slug}"
@@ -362,9 +379,8 @@ def build_product_html(p: dict, data: dict, *, base_url: str = _DEF_BASE, slug: 
     if p.get("category"):
         product_ld["category"] = p["category"]
     if pr:
-        product_ld["offers"] = {"@type": "Offer", "price": pr[0], "priceCurrency": pr[1],
-                                "availability": "https://schema.org/InStock", "url": buy}
-    jsonld = json.dumps({"@context": "https://schema.org", "@graph": [
+        product_ld["offers"] = {"@type": "Offer", "price": pr[0], "priceCurrency": pr[1], "url": buy}
+    jsonld = _ld([
         product_ld,
         {"@type": "BreadcrumbList", "itemListElement": [
             {"@type": "ListItem", "position": 1, "name": "홈", "item": "../index.html"},
@@ -372,12 +388,17 @@ def build_product_html(p: dict, data: dict, *, base_url: str = _DEF_BASE, slug: 
             {"@type": "ListItem", "position": 3, "name": p["title"], "item": canonical}]},
         {"@type": "WebPage", "url": canonical,
          "speakable": {"@type": "SpeakableSpecification", "cssSelector": ["h1", ".desc"]}},
-    ]}, ensure_ascii=False)
+    ])
 
     img = (f'<img src="{e(p["thumbnail_url"])}" alt="{e(p["title"])}" itemprop="image">'
            if p.get("thumbnail_url") else "")
     price_html = (f'<div class="price"><span itemprop="price" content="{e(pr[0])}">{e(price_disp)}</span>'
                   f'<meta itemprop="priceCurrency" content="{e(pr[1])}"></div>') if pr else ""
+    buy_html = (
+        f'<a class="buy" itemprop="url" href="{e(buy)}" target="_blank" rel="sponsored nofollow noopener" '
+        f'data-buy data-id="{p["id"]}" data-price="{pr[0] if pr else 0}" '
+        f'data-cur="{pr[1] if pr else "KRW"}">판매처에서 보기</a>'
+        if p.get("url") else '<p class="ftc">판매처가 연결되지 않은 예시 상품입니다.</p>')
     rel_cards = ""
     for r in (related or [])[:4]:
         rimg = (f'<img class="thumb" src="{e(r["thumbnail_url"])}" alt="{e(r["title"])}" loading="lazy">'
@@ -420,12 +441,11 @@ def build_product_html(p: dict, data: dict, *, base_url: str = _DEF_BASE, slug: 
       {f'<div class="brand" itemprop="brand">{e(p["brand"])}</div>' if p.get('brand') else ''}
       <h1 itemprop="name">{e(p['title'])}</h1>
       <div itemprop="offers" itemscope itemtype="https://schema.org/Offer">
-        {price_html}<link itemprop="availability" href="https://schema.org/InStock">
-        <a class="buy" itemprop="url" href="{e(buy)}" target="_blank" rel="sponsored nofollow noopener"
-           data-buy data-id="{p['id']}" data-price="{pr[0] if pr else 0}" data-cur="{pr[1] if pr else 'KRW'}">구매하기</a>
+        {price_html}
+        {buy_html}
       </div>
       <p class="desc" itemprop="description">{e(desc)}</p>
-      <p class="ftc">※ 이 링크는 제휴 활동으로 수수료를 받을 수 있습니다.</p>
+      <p class="ftc">이 링크는 제휴 링크이며, 구매하면 운영자가 수수료를 받을 수 있습니다.</p>
     </div>
   </div>
   {f'<section class="rel"><h2>함께 보면 좋은 상품</h2><div class="grid">{rel_cards}</div></section>' if rel_cards else ''}

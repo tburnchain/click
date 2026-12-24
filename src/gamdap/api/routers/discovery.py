@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from gamdap.api.auth import require_scope
 from gamdap.db import transaction
 from gamdap.discovery.scanner import next_arm, onboard_candidate, reject_candidate
 
-router = APIRouter(prefix="/api/v1/discovery", tags=["discovery-admin"])
+router = APIRouter(prefix="/api/v1/discovery", tags=["discovery-admin"],
+                   dependencies=[Depends(require_scope("admin"))])
 
 
 class OnboardIn(BaseModel):

@@ -51,7 +51,8 @@ def apply_stripe_event(event: dict[str, Any]) -> dict | None:
     if etype not in _STATUS_MAP:
         return None
     obj = (event.get("data") or {}).get("object") or {}
-    sub_id = obj.get("id") or obj.get("subscription")
+    # invoice.* 의 id 는 청구서 번호다. 구독 번호는 subscription 칸에 있다.
+    sub_id = obj.get("subscription") if etype.startswith("invoice.") else obj.get("id")
     if not sub_id:
         return None
     status = _STATUS_MAP[etype]
@@ -77,6 +78,33 @@ def sync_subscription(conn: Connection, update: dict) -> bool:
         (update["status"], period_end, update["external_sub_id"]),
     ).rowcount
     return n > 0
+
+
+def handle_event(conn: Connection, event: dict[str, Any]) -> bool:
+    """이벤트 1건 반영. 같은 이벤트가 다시 와도 결과는 같다.
+
+    결제창 완료(checkout.session.completed)의 metadata.order_id 로 우리 주문을 찾는다.
+    """
+    from gamdap.members import orders
+
+    etype = event.get("type", "")
+    obj = (event.get("data") or {}).get("object") or {}
+    if etype == "checkout.session.completed":
+        order_id = str((obj.get("metadata") or {}).get("order_id") or "")
+        if obj.get("payment_status") != "paid" or not order_id.isdigit():
+            return False
+        # 첫 청구서 번호로 기록해 두면 곧이어 오는 invoice.paid 가 두 번 처리되지 않는다
+        orders.confirm_order(conn, int(order_id), actor="stripe", provider="stripe",
+                             external_ref=obj.get("invoice") or obj.get("id"),
+                             external_sub_id=obj.get("subscription"))
+        return True
+    if etype == "invoice.paid":
+        sub_id = obj.get("subscription")
+        if not sub_id or obj.get("billing_reason") != "subscription_cycle":
+            return False
+        return orders.renew_from_invoice(conn, external_sub_id=sub_id, invoice_id=obj["id"])
+    update = apply_stripe_event(event)
+    return sync_subscription(conn, update) if update else False
 
 
 def parse_event(payload: str) -> dict:

@@ -23,10 +23,13 @@ async function req<T>(path: string, method = "GET", body?: unknown, auth = true)
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) {
-    let detail = `${res.status}`;
+    let detail = "잠시 뒤 다시 시도해 주세요.";
     try {
-      detail = (await res.json()).detail ?? detail;
+      const d = (await res.json()).detail;
+      if (typeof d === "string") detail = d;
+      else if (Array.isArray(d)) detail = "입력한 내용을 다시 확인해 주세요.";
     } catch { /* noop */ }
+    if (res.status === 401 && auth) clearToken();
     throw new Error(detail);
   }
   return (await res.json()) as T;
@@ -39,7 +42,21 @@ export interface Plan {
 export interface Me {
   email: string; display_name: string | null; plan: string; tier: string; points: number;
   referral_code: string | null; referral_count: number; referral_points: number;
+  period_end: string | null; is_operator: boolean;
+  pending_order: PlanOrder | null; payment_guide: string;
 }
+export interface PlanOrder { id: number; plan_code: string; plan_name: string; amount_usd: number; status: string; created_at: string }
+export interface Connectable {
+  network_code: string; name: string; products: number; key: string | null;
+  label: string; example: string; how: string; supported: boolean;
+}
+export interface Performance {
+  days: number; clicks: number; daily: { day: string; clicks: number }[];
+  networks: { network_code: string; name: string; products: number; mode: "direct" | "consigned" | "none"; clicks: number }[];
+  conversions: { pending: number; approved: number };
+  settlements: { period_start: string; period_end: string; share_krw: number; payable_krw: number; status: string }[];
+}
+export interface ProductSet { key: string; label: string; count: number; is_example: boolean; filter: Record<string, unknown> | null }
 export interface Builder {
   id: number; code: string; name: string; kind: string;
   point_cost: number; complexity: number; description: string;
@@ -53,7 +70,9 @@ export interface MemberSite {
   views: number; clicks: number; points_spent: number; builder_name: string; kind: string;
 }
 export interface PubProduct {
-  id: number; title: string; thumbnail_url: string | null; url: string; network: string;
+  id: number; title: string; thumbnail_url: string | null; url: string | null;
+  network: string; network_code: string; is_example: boolean; offer_type: string | null;
+  rating: number | null; rating_count: number | null; departure_at: string | null; return_at: string | null; seen_at: string | null;
   price_amount: number | null; price_krw: number | null; currency: string | null;
   segment: string | null; brand: string | null; category: string | null;
 }
@@ -61,6 +80,7 @@ export interface PublicSiteData {
   title: string; kind: string; builder_name: string; owner_info: Record<string, string>;
   site_config: Record<string, string>;
   owner_ref: string | null; affiliate_applied: boolean; product_count: number; products: PubProduct[];
+  preview?: boolean; product_set?: string | null; product_sets?: ProductSet[]; point_cost?: number; template_code?: string;
 }
 export interface SiteExport {
   slug: string; filename: string; title: string; product_count: number;
@@ -72,13 +92,10 @@ export interface EditableSite {
   filter: Record<string, unknown>; config: Record<string, string>; status: string;
   kind: string; builder_name: string;
 }
-export interface ProductDetail {
-  id: number; store: string; owner_info: Record<string, string>; owner_ref: string | null;
-  title: string; brand: string | null; rating: number | null; category: string | null;
-  price: number | null; currency: string; thumbnail_url: string | null; network: string;
-  stock_status: string | null; buy_url: string | null; affiliate_applied: boolean;
-  related: { id: number; title: string; thumbnail_url: string | null;
-             price_krw: number | null; price_amount: number | null; currency: string | null }[];
+export interface ProductDetail extends Omit<PubProduct, "url"> {
+  store: string; kind: string; owner_info: Record<string, string>; owner_ref: string | null;
+  site_config: Record<string, string>; stock_status: string | null; buy_url: string | null;
+  affiliate_applied: boolean; preview?: boolean; related: PubProduct[];
 }
 
 export interface NetworkExtraction {
@@ -108,10 +125,15 @@ export interface NetworkCatalog {
 export const memberApi = {
   plans: () => req<Plan[]>("/plans", "GET", undefined, false),
   networksCatalog: () => req<NetworkCatalog>("/affiliate-networks", "GET", undefined, false),
-  signup: (b: { email: string; password: string; display_name?: string; plan?: string; ref?: string }) =>
+  signup: (b: { email: string; password: string; display_name?: string; ref?: string }) =>
     req<{ token: string; plan: string; referred?: boolean }>("/auth/signup", "POST", b, false),
   subscribe: (plan: string) =>
-    req<{ plan: string; tier: string; points: number }>("/me/subscribe", "POST", { plan }),
+    req<{ order: PlanOrder; payment_guide: string }>("/me/subscribe", "POST", { plan }),
+  cancelOrder: (id: number) => req<{ ok: boolean }>(`/me/subscribe/${id}`, "DELETE"),
+  logout: () => req<{ ok: boolean }>("/auth/logout", "POST"),
+  changePassword: (b: { current: string; new: string }) => req<{ ok: boolean }>("/me/password", "POST", b),
+  performance: (days = 30) => req<Performance>(`/me/performance?days=${days}`),
+  connectable: () => req<Connectable[]>("/connectable-networks", "GET", undefined, false),
   login: (b: { email: string; password: string }) =>
     req<{ token: string }>("/auth/login", "POST", b, false),
   me: () => req<Me>("/me"),
@@ -119,9 +141,13 @@ export const memberApi = {
   affiliates: () => req<AffiliateAccount[]>("/me/affiliate-accounts"),
   connectAffiliate: (b: { network_code: string; tracking: Record<string, string>; secret?: string }) =>
     req<{ account_id: number }>("/me/affiliate-accounts", "POST", b),
+  disconnectAffiliate: (id: number) => req<{ ok: boolean }>(`/me/affiliate-accounts/${id}`, "DELETE"),
   builders: () => req<Builder[]>("/builders", "GET", undefined, false),
-  showcase: () => req<{ kind: string; slug: string; title: string; builder_name: string }[]>("/showcase", "GET", undefined, false),
-  claim: (b: { template_code: string; title: string; affiliate_network_code?: string; filter?: Record<string, unknown>; owner_info?: Record<string, string> }) =>
+  preview: (kind: string, sort = "score", set?: string | null) =>
+    req<PublicSiteData>(`/preview/${kind}?sort=${sort}${set ? `&products=${set}` : ""}`, "GET", undefined, false),
+  previewProduct: (kind: string, id: number, code?: string) =>
+    req<ProductDetail>(`/preview/${kind}/product/${id}${code ? `?code=${encodeURIComponent(code)}` : ""}`, "GET", undefined, false),
+  claim: (b: { template_code: string; title: string; affiliate_network_code?: string; filter?: Record<string, unknown>; owner_info?: Record<string, string>; config?: Record<string, string> }) =>
     req<{ slug: string; points_spent: number; balance: number }>("/builders/claim", "POST", b),
   sites: () => req<MemberSite[]>("/me/sites"),
   getSite: (id: number) => req<EditableSite>(`/me/sites/${id}`),

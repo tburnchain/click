@@ -13,7 +13,7 @@ export function Plans({ current, onPick, cta }: { current?: string; onPick: (cod
         const e = p.entitlements as { max_sites?: number; networks?: number | string };
         const sites = e.max_sites === -1 ? Infinity : e.max_sites ?? 1;
         const n = Math.min(sites, Math.floor(p.monthly_points / KIND.shopping.cost));
-        const on = current === p.tier;
+        const on = current === p.code;
         return (
           <div className={`plan ${on ? "plan-on" : ""}`} key={p.code}>
             <h3>{p.display_name}</h3>

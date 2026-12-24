@@ -1,0 +1,10 @@
+[Unit]
+Description=TBURN.CLICK 매일 작업 시각(한국 새벽 4시 30분)
+
+[Timer]
+OnCalendar=*-*-* 04:30:00 Asia/Seoul
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target

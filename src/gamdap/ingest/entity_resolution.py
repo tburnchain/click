@@ -107,7 +107,7 @@ def resolve_products(conn: Connection, batch: int = 500) -> ResolveStats:
     offers = conn.execute(
         "SELECT id, network_id, title, price_krw, thumbnail_url, raw_category "
         "FROM core.offers "
-        "WHERE is_active AND product_id IS NULL "
+        "WHERE is_active AND product_id IS NULL AND NOT needs_review "
         "ORDER BY id LIMIT %s",
         (batch,),
     ).fetchall()
@@ -120,7 +120,7 @@ def resolve_products(conn: Connection, batch: int = 500) -> ResolveStats:
         cands = conn.execute(
             "SELECT id, canonical_name, brand, category_id "
             "FROM core.products "
-            "WHERE similarity(canonical_name, %s) > 0.3 "
+            "WHERE canonical_name %% %s "
             "ORDER BY similarity(canonical_name, %s) DESC LIMIT 5",
             (title, title),
         ).fetchall()

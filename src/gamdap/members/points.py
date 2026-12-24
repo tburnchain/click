@@ -14,6 +14,11 @@ class InsufficientPoints(Exception):
         self.need, self.have = need, have
 
 
+def lock_tenant(conn: Connection, tenant_id: int) -> None:
+    """회원 단위로 줄을 세운다. 잔액 확인과 차감 사이에 다른 요청이 끼어들지 못하게 한다."""
+    conn.execute("SELECT 1 FROM core.tenants WHERE id=%s FOR UPDATE", (tenant_id,))
+
+
 def balance(conn: Connection, tenant_id: int) -> int:
     row = conn.execute(
         "SELECT COALESCE(sum(delta),0) AS b FROM core.point_ledger WHERE tenant_id=%s",
@@ -23,6 +28,7 @@ def balance(conn: Connection, tenant_id: int) -> int:
 
 
 def _record(conn: Connection, tenant_id: int, delta: int, reason: str, ref: str | None) -> int:
+    lock_tenant(conn, tenant_id)
     bal = balance(conn, tenant_id) + delta
     conn.execute(
         "INSERT INTO core.point_ledger (tenant_id, delta, balance, reason, ref) "
@@ -41,6 +47,7 @@ def grant(conn: Connection, tenant_id: int, amount: int, reason: str = "grant",
 def spend(conn: Connection, tenant_id: int, amount: int, reason: str = "spend",
           ref: str | None = None) -> int:
     """포인트 차감. 잔액 부족 시 InsufficientPoints. 새 잔액 반환."""
+    lock_tenant(conn, tenant_id)
     have = balance(conn, tenant_id)
     if have < amount:
         raise InsufficientPoints(amount, have)

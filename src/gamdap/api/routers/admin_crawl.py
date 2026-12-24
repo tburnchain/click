@@ -5,11 +5,13 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
+from gamdap.api.auth import require_scope
 from gamdap.api.deps import get_repo
 from gamdap.api.repo import Repo
 from gamdap.api.schemas import ConnectorOut, JobOut
 
-router = APIRouter(prefix="/api/v1/crawl", tags=["crawl-admin"])
+router = APIRouter(prefix="/api/v1/crawl", tags=["crawl-admin"],
+                   dependencies=[Depends(require_scope("admin"))])
 
 
 class IngestIn(BaseModel):

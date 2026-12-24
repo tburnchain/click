@@ -15,6 +15,7 @@ compute_scores(conn): 활성 오퍼 전량에 대해 점수를 계산해 analyti
 from __future__ import annotations
 
 import math
+from bisect import bisect_left
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -201,7 +202,7 @@ def compute_scores(conn: Connection, now: datetime | None = None) -> int:
         fixed_krw = None
         if o.commission_fixed_amount is not None:
             conv = converter.to_krw(Decimal(str(o.commission_fixed_amount)), o.commission_currency)
-            fixed_krw = float(conv) if conv is not None else o.commission_fixed_amount
+            fixed_krw = float(conv) if conv is not None else None   # 환율을 모르면 0원 취급
         e_sale = expected_earning_per_sale(
             o.price_krw, o.commission_kind, o.commission_rate, fixed_krw
         )
@@ -209,22 +210,35 @@ def compute_scores(conn: Connection, now: datetime | None = None) -> int:
         epc_cache[o.id] = epc
         epc_by_net.setdefault(o.network_id, []).append(epc)
 
-    n = 0
+    ranks_by_net = {k: sorted(v) for k, v in ranks_by_net.items()}
+    bounds = {}
+    for net, vals in epc_by_net.items():
+        s = sorted(vals)
+        bounds[net] = (_percentile(s, 0.05), _percentile(s, 0.95))
+
+    params: list[tuple] = []
     for o in offers:
         e_sale_epc = epc_cache[o.id]
         e_sale = (
             e_sale_epc / cvr_prior(o.price_krw, o.category_slug)
             if cvr_prior(o.price_krw, o.category_slug) else 0.0
         )
-        demand = rank_to_demand(o.native_rank, ranks_by_net.get(o.network_id, []))
+        ranks = ranks_by_net.get(o.network_id, [])
+        demand = (0.5 if o.native_rank is None or not ranks
+                  else 1.0 - bisect_left(ranks, o.native_rank) / len(ranks))
         cnt = product_counts.get(o.product_id, 1) if o.product_id else 1
         competition = min(1.0, 0.2 * (cnt - 1)) if cnt > 1 else 0.3  # 중립~경쟁
-        epc_norm = robust_quantile_norm(e_sale_epc, epc_by_net.get(o.network_id, []))
+        lo, hi = bounds[o.network_id]
+        epc_norm = 0.5 if hi <= lo else (min(max(e_sale_epc, lo), hi) - lo) / (hi - lo)
         hours = (now - o.fetched_at).total_seconds() / 3600.0
         fresh = freshness_factor(hours)
         score = composite_score(epc_norm, demand, competition, fresh)
 
-        conn.execute(
+        params.append((o.id, round(e_sale, 4), round(e_sale_epc, 6), round(demand, 3),
+                       round(competition, 3), round(fresh, 3), score, now))
+
+    with conn.cursor() as cur:
+        cur.executemany(
             """
             INSERT INTO analytics.profitability_scores
                 (offer_id, expected_earning_per_sale, expected_epc, demand_index,
@@ -239,8 +253,6 @@ def compute_scores(conn: Connection, now: datetime | None = None) -> int:
                 profitability_score = EXCLUDED.profitability_score,
                 computed_at = EXCLUDED.computed_at
             """,
-            (o.id, round(e_sale, 4), round(e_sale_epc, 6), round(demand, 3),
-             round(competition, 3), round(fresh, 3), score, now),
+            params,
         )
-        n += 1
-    return n
+    return len(params)

@@ -1,9 +1,9 @@
 import { useState } from "react";
 
 const NETS = [
-  { name: "쿠팡 파트너스", url: "https://link.coupang.com/re/상품주소", param: "subId", eg: "myshop" },
+  { name: "쿠팡 파트너스", url: "https://link.coupang.com/re/AFFSDP", param: "lptag", eg: "AF1234567" },
   { name: "Amazon", url: "https://www.amazon.com/dp/상품번호", param: "tag", eg: "myshop-20" },
-  { name: "ClickBank", url: "https://hop.clickbank.net/상품", param: "tid", eg: "myshop" },
+  { name: "ClickBank", url: "https://hop.clickbank.net/", param: "affiliate", eg: "mynick" },
   { name: "Travelpayouts", url: "https://www.aviasales.com/search/SEL1512TYO1", param: "marker", eg: "123456" },
 ];
 

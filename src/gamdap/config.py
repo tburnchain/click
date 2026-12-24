@@ -77,6 +77,13 @@ class Settings(BaseSettings):
     # --- 공개 데이터(키리스, 실검색 실증) ---
     opendata_base_url: str = "https://dummyjson.com"
 
+    # --- Apple 퍼포먼스 파트너 토큰(플랫폼 계정, 승인 시) ---
+    apple_affiliate_token: str = ""
+
+    # --- 서비스 주소·결제 안내 ---
+    public_base_url: str = ""       # 예: https://click.tburn.biz (내보낸 사이트의 링크 기준)
+    payment_guide: str = ""         # 구독 신청 뒤 회원에게 보여줄 입금·결제 안내문
+
     # --- SaaS / Stripe ---
     stripe_webhook_secret: str = ""
     require_api_key: bool = False   # True면 엔타이틀먼트 게이트 강제(멀티테넌트 운영)

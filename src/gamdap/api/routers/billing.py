@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import time
+
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
 from gamdap.config import get_settings
 from gamdap.db import transaction
 from gamdap.tenancy.entitlements import TenantContext, feature_enabled, resolve_context
 from gamdap.tenancy.stripe_webhook import (
-    apply_stripe_event,
+    handle_event,
     parse_event,
-    sync_subscription,
     verify_stripe_signature,
 )
 
@@ -56,18 +57,15 @@ def my_entitlements(ctx: TenantContext | None = Depends(get_tenant_context)) -> 
 async def stripe_webhook(request: Request,
                          stripe_signature: str | None = Header(default=None)) -> dict:
     settings = get_settings()
+    # 비밀키가 없으면 누구 요청인지 확인할 길이 없다 → 받지 않는다
+    if not settings.stripe_webhook_secret:
+        raise HTTPException(503, "결제 연동이 설정되지 않았습니다")
     payload = (await request.body()).decode("utf-8")
-
-    if settings.stripe_webhook_secret and (
-        not stripe_signature
-        or not verify_stripe_signature(payload, stripe_signature, settings.stripe_webhook_secret)
-    ):
+    if not stripe_signature or not verify_stripe_signature(
+            payload, stripe_signature, settings.stripe_webhook_secret, timestamp=int(time.time())):
         raise HTTPException(400, "서명 검증 실패")
 
     event = parse_event(payload)
-    update = apply_stripe_event(event)
-    if update is None:
-        return {"handled": False, "reason": "ignored_event_type"}
     with transaction() as conn:
-        synced = sync_subscription(conn, update)
-    return {"handled": True, "synced": synced, "status": update["status"]}
+        handled = handle_event(conn, event)
+    return {"handled": handled}

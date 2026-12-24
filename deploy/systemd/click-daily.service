@@ -1,0 +1,23 @@
+[Unit]
+Description=TBURN.CLICK 매일 작업(수집, 중복 정리, 점수, 정산 집계, 구독 만료)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=apps
+Group=apps
+WorkingDirectory=/srv/apps/click
+EnvironmentFile=/etc/apps/env/click.env
+Environment=PYTHONUNBUFFERED=1 PYTHONPATH=/srv/apps/click/src PYTHONIOENCODING=utf-8
+ExecStart=/srv/apps/click/.venv/bin/python -m gamdap.cli daily
+TimeoutStartSec=2h
+Nice=10
+MemoryMax=2G
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/apps/click /var/log/apps
+StandardOutput=append:/var/log/apps/click-daily.log
+StandardError=append:/var/log/apps/click-daily.log

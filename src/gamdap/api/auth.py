@@ -71,20 +71,25 @@ def _lookup(raw_key: str) -> dict | None:
     key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
     with transaction() as conn:
         row = conn.execute(
-            "SELECT id, tenant_id, scopes, expires_at, is_active FROM core.api_keys "
-            "WHERE key_hash=%s", (key_hash,)).fetchone()
+            "SELECT k.id, k.tenant_id, k.scopes, k.expires_at, k.is_active, k.label, t.is_operator "
+            "FROM core.api_keys k JOIN core.tenants t ON t.id=k.tenant_id AND t.status='active' "
+            "WHERE k.key_hash=%s", (key_hash,)).fetchone()
         if not row or not row["is_active"]:
             return None
         if row["expires_at"] and row["expires_at"] < datetime.now(UTC):
             return None
         conn.execute("UPDATE core.api_keys SET last_used_at=now() WHERE id=%s", (row["id"],))
-        return {"key_id": row["id"], "tenant_id": row["tenant_id"],
-                "scopes": list(row["scopes"] or [])}
+        # 회원 로그인은 권한이 없다. 운영자로 지정된 회원의 로그인만 관리 권한을 갖는다.
+        scopes = list(row["scopes"] or [])
+        if row["label"] == "session":
+            scopes = ["admin"] if row["is_operator"] else []
+        return {"key_id": row["id"], "tenant_id": row["tenant_id"], "scopes": scopes}
 
 
-def _extract(authorization: str | None, x_api_key: str | None) -> str | None:
-    if x_api_key:
-        return x_api_key.strip()
+def _extract(authorization: str | None, x_api_key: str | None,
+             x_member_token: str | None = None) -> str | None:
+    if x_api_key or x_member_token:
+        return (x_api_key or x_member_token or "").strip()
     if authorization and authorization.lower().startswith("bearer "):
         return authorization[7:].strip()
     return None
@@ -97,11 +102,12 @@ def require_scope(*needed: str):
     admin 스코프는 모든 요구를 만족한다.
     """
     def dependency(authorization: str | None = Header(default=None),
-                   x_api_key: str | None = Header(default=None)) -> dict:
+                   x_api_key: str | None = Header(default=None),
+                   x_member_token: str | None = Header(default=None)) -> dict:
         if not gate_enabled():
             # 개발 모드에서만 게이트가 열린다. 프로덕션은 아래 gate_enabled() 가 강제한다.
             return {"key_id": None, "tenant_id": None, "scopes": ["admin"], "dev_mode": True}
-        raw = _extract(authorization, x_api_key)
+        raw = _extract(authorization, x_api_key, x_member_token)
         if not raw:
             raise HTTPException(401, "API 키가 필요합니다 (헤더: X-API-Key)")
         ctx = _lookup(raw)

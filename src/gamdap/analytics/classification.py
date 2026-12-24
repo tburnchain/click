@@ -193,12 +193,12 @@ def compute_classifications(conn: Connection, embedding_dim: int = 64) -> int:
             k_hi=0.66, k_lo=0.33,
         )
 
+    epcs_by_cat = {slug: sorted(float(it["expected_epc"] or 0) for it in items)
+                   for slug, items in by_cat.items()}
     n = 0
     for r in rows:
         slug = r["category_slug"]
-        items = by_cat[slug]
-        epcs = [float(it["expected_epc"] or 0) for it in items]
-        pi = robust_quantile_norm(float(r["expected_epc"] or 0), epcs)
+        pi = robust_quantile_norm(float(r["expected_epc"] or 0), epcs_by_cat[slug])
         demand = float(r["demand_index"] or 0.5)
         k = cat_competition[slug]
         o_score = opportunity_score(pi, demand, k)

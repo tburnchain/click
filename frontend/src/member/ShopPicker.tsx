@@ -9,11 +9,9 @@ export function ShopPicker({ kind, onKind, onStart }: { kind: string; onKind: (k
   const latest = useRef(kind); latest.current = kind;
   const [live, setLive] = useState(false);
   const [builders, setBuilders] = useState<Record<string, Builder>>({});
-  const [demos, setDemos] = useState<Record<string, string>>({});
 
   useEffect(() => {
     memberApi.builders().then((r) => setBuilders(Object.fromEntries(r.map((b) => [b.kind, b])))).catch(() => {});
-    memberApi.showcase().then((r) => setDemos(Object.fromEntries(r.map((s) => [s.kind, s.slug])))).catch(() => {});
   }, []);
   // 화면 가까이 왔을 때만 3D 를 켠다
   useEffect(() => {
@@ -48,10 +46,10 @@ export function ShopPicker({ kind, onKind, onStart }: { kind: string; onKind: (k
             <ul>{k.has.map((h) => <li key={h}>{h}</li>)}</ul>
             <p className="picker-fit">{k.fit} 어울립니다.</p>
             <div className="picker-act">
-              <button className="btn btn-ink" onClick={onStart}>이 가게로 시작하기</button>
-              <span className="picker-cost"><b>{b?.point_cost ?? k.cost}</b> 포인트</span>
+              <a className="btn btn-ink" href={`/preview/${kind}`}>들어가서 써 보기</a>
+              <button className="btn btn-line" onClick={onStart}>이 가게로 시작하기</button>
             </div>
-            {demos[kind] && <a className="picker-demo" href={`/site/${encodeURIComponent(demos[kind])}`} target="_blank" rel="noreferrer">운영 중인 사이트 보기</a>}
+            <p className="picker-cost">체험은 가입 없이, 세울 때 <b>{b?.point_cost ?? k.cost}</b>포인트</p>
           </div>
         </div>
         <div className="picker-list" role="group" aria-label="가게 종류">

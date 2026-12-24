@@ -133,6 +133,9 @@ class PgRepo:
         if f.network:
             clauses.append("n.code = %(network)s")
             params["network"] = f.network
+        else:
+            # 예시 상품은 살 수 없으므로 일부러 고른 경우에만 보인다
+            clauses.append("NOT n.is_example")
         if f.country:
             clauses.append("co.iso_code = %(country)s")
             params["country"] = f.country
@@ -232,7 +235,7 @@ class PgRepo:
     def product_offers(self, product_id: int) -> list[OfferOut]:
         with self._conn() as conn:
             rows = conn.execute(
-                f"{_BASE_SELECT} WHERE o.product_id = %s ORDER BY ps.profitability_score DESC NULLS LAST",
+                f"{_BASE_SELECT} WHERE o.product_id = %s AND o.is_active ORDER BY ps.profitability_score DESC NULLS LAST",
                 (product_id,),
             ).fetchall()
         return [_row_to_offer(r) for r in rows]
@@ -242,11 +245,16 @@ class PgRepo:
             r = conn.execute(
                 """
                 SELECT
-                  (SELECT count(*) FROM core.offers WHERE is_active) AS total_offers,
-                  (SELECT count(*) FROM core.networks WHERE is_active) AS active_networks,
-                  (SELECT avg(expected_epc) FROM analytics.profitability_scores) AS avg_epc,
-                  (SELECT count(*) FROM analytics.product_classifications
-                     WHERE segment IN ('goldmine','rising')) AS opportunities,
+                  (SELECT count(*) FROM core.offers o JOIN core.networks n ON n.id=o.network_id
+                     WHERE o.is_active AND NOT n.is_example) AS total_offers,
+                  (SELECT count(*) FROM core.networks n WHERE n.is_active AND NOT n.is_example
+                     AND EXISTS (SELECT 1 FROM core.offers o WHERE o.network_id=n.id AND o.is_active))
+                     AS active_networks,
+                  (SELECT avg(ps.expected_epc) FROM analytics.profitability_scores ps
+                     JOIN core.offers o ON o.id=ps.offer_id AND o.is_active) AS avg_epc,
+                  (SELECT count(*) FROM analytics.product_classifications pc
+                     JOIN core.offers o ON o.id=pc.offer_id AND o.is_active
+                     WHERE pc.segment IN ('goldmine','rising')) AS opportunities,
                   (SELECT max(finished_at) FROM core.ingestion_jobs WHERE status IN ('success','partial')) AS last_ingest_at
                 """
             ).fetchone()
@@ -284,6 +292,7 @@ class PgRepo:
                 FROM core.opportunity_events e
                 JOIN core.offers o ON o.id = e.offer_id
                 JOIN core.networks n ON n.id = o.network_id
+                WHERE o.is_active
                 ORDER BY e.detected_at DESC LIMIT %s
                 """,
                 (min(limit, 200),),
@@ -319,7 +328,7 @@ class PgRepo:
             rows = conn.execute(
                 """
                 SELECT n.code, n.display_name, n.adapter, n.data_source,
-                       (SELECT count(*) FROM core.offers o WHERE o.network_id=n.id) AS offer_count,
+                       (SELECT count(*) FROM core.offers o WHERE o.network_id=n.id AND o.is_active) AS offer_count,
                        (SELECT max(finished_at) FROM core.ingestion_jobs j
                           WHERE j.network_code=n.code AND j.status IN ('success','partial')) AS last_ingest
                 FROM core.networks n WHERE n.is_active ORDER BY n.display_name

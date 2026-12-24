@@ -32,7 +32,7 @@ __all__ = [
     "map_payload", "PostbackResult", "OUTCOMES",
 ]
 
-OUTCOMES = ("accepted", "duplicate", "bad_signature", "unknown_network",
+OUTCOMES = ("accepted", "updated", "duplicate", "bad_signature", "unknown_network",
             "unmatched_click", "invalid_payload", "ip_rejected", "stale")
 
 # 토큰 접두사로 우리 토큰임을 식별(네트워크 로그에서 눈으로 구분 가능)
@@ -117,6 +117,13 @@ def _dec(v: object) -> Decimal | None:
     return d if d >= 0 else None
 
 
+def _is_negative(v: object) -> bool:
+    try:
+        return v not in (None, "") and Decimal(str(v).replace(",", "").strip()) < 0
+    except (InvalidOperation, ValueError):
+        return False
+
+
 @dataclass
 class MappedPayload:
     click_token: str | None = None
@@ -173,10 +180,15 @@ def map_payload(raw: dict, param_map: dict | None = None) -> MappedPayload:
         s = str(status_raw).strip().lower()
         if s in ("approved", "confirmed", "paid", "completed", "valid", "1", "true"):
             status = "approved"
-        elif s in ("rejected", "declined", "cancelled", "canceled", "invalid", "0", "false"):
+        elif s in ("rejected", "declined", "cancelled", "canceled", "invalid", "0", "false",
+                   "refunded", "refund", "reversed", "returned", "chargeback", "void"):
             status = "rejected"
         else:
             status = "pending"
+
+    # 음수 금액은 환불 통지다. 버리지 않고 반려로 읽는다.
+    if _is_negative(pick("commission_amount")) or _is_negative(pick("gross_amount")):
+        status = "rejected"
 
     token = pick("click_token")
     return MappedPayload(
@@ -212,7 +224,7 @@ class PostbackResult:
 
     @property
     def accepted(self) -> bool:
-        return self.outcome == "accepted"
+        return self.outcome in ("accepted", "updated")
 
 
 def utc_now() -> datetime:

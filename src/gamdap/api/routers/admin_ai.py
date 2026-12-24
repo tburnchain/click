@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from gamdap.ai import admin as ai_admin
+from gamdap.api.auth import require_scope
 from gamdap.db import transaction
 
-router = APIRouter(prefix="/api/v1/ai", tags=["ai-admin"])
+router = APIRouter(prefix="/api/v1/ai", tags=["ai-admin"],
+                   dependencies=[Depends(require_scope("admin"))])
 
 
 class ProviderIn(BaseModel):

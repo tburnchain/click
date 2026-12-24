@@ -47,11 +47,11 @@ export function Landing({ onAuthed }: { onAuthed: () => void }) {
           <h1>가게만 고르세요.<br />상품은 이미<br />들어와 있습니다.</h1>
           <p>
             {KIND_ORDER.length}가지 가게 중 하나를 세우면 {total ? `제휴상품 ${total.toLocaleString("ko-KR")}개가` : "제휴상품이"} 바로 진열되고,
-            연결한 네트워크의 링크에는 내 제휴코드가 자동으로 붙습니다.
+            연결한 네트워크의 링크에는 내 제휴코드가 붙습니다. 먼저 들어가서 둘러보세요.
           </p>
           <div className="ld-act">
-            <button className="btn btn-amber" onClick={signup}>무료로 가입하기</button>
-            <button className="btn btn-ghost" onClick={() => go("shops")}>가게 둘러보기</button>
+            <a className="btn btn-amber" href="/preview/shopping">가입 없이 써 보기</a>
+            <button className="btn btn-ghost" onClick={signup}>무료로 가입하기</button>
           </div>
         </div>
       </header>

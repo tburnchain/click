@@ -33,10 +33,47 @@ def test_parse_maps_real_fields():
     assert o.billing_type is BillingType.CPS
 
 
-def test_paid_gets_commission_free_does_not():
-    offers = {o.external_product_id: o for o in ITunesConnector.parse_results(SOFTWARE, "app_install", NOW)}
-    assert offers["2"].commission_rate is not None and offers["2"].commission_rate > 0  # 유료
-    assert offers["1"].commission_rate is None                                          # 무료→수수료 없음
+def test_only_paid_content_gets_commission():
+    apps = {o.external_product_id: o for o in ITunesConnector.parse_results(SOFTWARE, "app_install", NOW)}
+    assert apps["2"].commission_rate is None      # 앱은 제휴 대상이 아니다(유료여도)
+    media = {o.external_product_id: o
+             for o in ITunesConnector.parse_results(SOFTWARE, "digital_product", NOW)}
+    assert media["2"].commission_rate and media["2"].commission_rate > 0
+    assert media["1"].commission_rate is None     # 무료 → 수수료 없음
+
+
+def test_country_suffix_and_type_from_kind():
+    payload = {"results": [
+        {"trackId": 5, "trackName": "a", "trackViewUrl": "https://x/5", "kind": "software"},
+        {"trackId": 6, "trackName": "b", "trackViewUrl": "https://x/6", "kind": "song", "trackPrice": 1.29}]}
+    app, song = ITunesConnector.parse_results(payload, None, NOW, "-US", ranked=False)
+    assert app.external_product_id == "5-US" and app.offer_type is OfferType.APP
+    assert song.offer_type is OfferType.DIGITAL and song.native_rank is None
+
+
+def test_one_blocked_query_does_not_stop_the_rest(monkeypatch):
+    import httpx
+    c = ITunesConnector(interval=0)
+    calls = []
+
+    def fake(term, media, limit):
+        calls.append(term)
+        if len(calls) == 2:
+            raise httpx.ConnectError("x")
+        return httpx.Response(200, json=SOFTWARE)
+    monkeypatch.setattr(c, "_search", fake)
+    out = list(c.fetch_offers(limit=8))
+    assert sum(1 for r in out if r.error) == 1 and sum(len(r.offers) for r in out) == 8
+
+
+def test_gives_up_after_consecutive_blocks(monkeypatch):
+    import httpx
+    c = ITunesConnector(interval=0)
+
+    def fake(term, media, limit):
+        raise httpx.ConnectError("x")
+    monkeypatch.setattr(c, "_search", fake)
+    assert len(list(c.fetch_offers(limit=5000))) == 3
 
 
 def test_not_marked_sample():

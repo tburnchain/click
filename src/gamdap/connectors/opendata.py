@@ -18,7 +18,7 @@ from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_ex
 
 from gamdap.config import get_settings
 from gamdap.connectors.base import BaseConnector, FetchResult, RateLimit, TermsPolicy
-from gamdap.domain.enums import BillingType, DataSource, StockStatus
+from gamdap.domain.enums import DataSource, StockStatus
 from gamdap.domain.schemas import RawOffer
 from gamdap.logging import get_logger
 
@@ -84,11 +84,10 @@ class OpenDataConnector(BaseConnector):
                     network_code="opendata",
                     external_product_id=pid,
                     title=title,
-                    landing_url=f"https://www.google.com/search?q={httpx.QueryParams({'q': title})['q']}",
+                    landing_url=None,   # 실제 판매처가 없다 — 예시로만 쓴다
                     thumbnail_url=p.get("thumbnail"),
                     price_amount=_dec(p.get("price")),
                     price_currency="USD",
-                    billing_type=BillingType.CPS,
                     stock_status=_stock_status(stock),
                     stock_quantity=stock if isinstance(stock, int) else None,
                     native_rank=rank_of.get(i, i + 1),

@@ -16,6 +16,7 @@ from decimal import Decimal
 
 from psycopg import Connection
 
+from gamdap.growth import conversions as cvs
 from gamdap.growth import postback as pb
 from gamdap.logging import get_logger
 from gamdap.members.security import decrypt, encrypt
@@ -32,6 +33,8 @@ def upsert_source(conn: Connection, *, network_code: str, mode: str = "push",
                   report_url: str | None = None, signature_algo: str = "hmac_sha256",
                   default_status: str = "pending", network_id: int | None = None) -> int:
     """전환 원천 등록/갱신. 비밀은 Fernet 암호화해 저장한다(원문 미보관)."""
+    if mode == "push" and signature_algo == "none" and not allow_ips:
+        raise ValueError("서명이 없는 네트워크는 보내는 쪽 IP 를 반드시 지정해야 합니다")
     secret_enc = encrypt(secret) if secret else None
     row = conn.execute(
         "INSERT INTO core.conversion_sources (network_id, network_code, mode, secret_enc, "
@@ -87,6 +90,10 @@ def handle_postback(conn: Connection, *, network_code: str, raw: dict,
     mapped = pb.map_payload(raw, src.get("param_map"))
 
     algo = src.get("signature_algo") or "hmac_sha256"
+    if algo == "none" and not src.get("allow_ips"):
+        _log(conn, network_code=network_code, source_ip=source_ip, raw=raw, mapped=mapped,
+             outcome="bad_signature", detail="서명도 IP 제한도 없는 설정 — 받지 않음")
+        return pb.PostbackResult("bad_signature", detail="인증 수단 없음")
     if algo != "none":
         secret = decrypt(src.get("secret_enc") or "") if src.get("secret_enc") else ""
         ok = pb.verify_signature(payload=pb.canonical_payload(raw),
@@ -114,31 +121,40 @@ def _ingest(conn: Connection, *, src: dict, mapped: pb.MappedPayload, raw: dict,
     """검증을 통과한 전환을 적재. 클릭 토큰이 있으면 확정 귀속한다."""
     network_id = src.get("network_id")
 
-    # 멱등: 같은 (네트워크, 주문번호) 는 한 번만
+    commission = mapped.commission_amount
+    # 원화 환산: KRW 면 그대로, 아니면 최신 환율로(없으면 NULL → 환율이 생기면 채운다)
+    commission_krw = commission if mapped.currency == "KRW" else _to_krw(
+        conn, commission, mapped.currency)
+
+    # 같은 주문의 두 번째 소식은 새 전환이 아니라 상태·금액 변경이다
     if mapped.order_ref:
-        dup = conn.execute(
-            "SELECT id FROM core.conversions WHERE network_id IS NOT DISTINCT FROM %s "
-            "AND order_ref=%s LIMIT 1", (network_id, mapped.order_ref)).fetchone()
+        cvs.lock_order(conn, network_id, mapped.order_ref)
+        dup = cvs.find_order(conn, network_id, mapped.order_ref)
         if dup:
+            updated = cvs.apply_update(
+                conn, dup, status=mapped.status, gross_amount=mapped.gross_amount,
+                commission_amount=commission, commission_krw=commission_krw)
+            outcome = "updated" if updated else "duplicate"
+            detail = "주문 상태·금액 반영" if updated else "이미 적재된 주문"
             _log(conn, network_code=src["network_code"], source_ip=source_ip, raw=raw,
-                 mapped=mapped, outcome="duplicate", conversion_id=dup["id"],
-                 detail="이미 적재된 주문")
-            return pb.PostbackResult("duplicate", conversion_id=dup["id"],
-                                     detail="이미 적재된 주문")
+                 mapped=mapped, outcome=outcome, conversion_id=dup["id"], detail=detail)
+            return pb.PostbackResult(outcome, conversion_id=dup["id"], detail=detail)
 
     # 클릭 토큰 → 터치포인트 특정(확정 귀속의 근거)
     visitor_id = None
     partner_id = None
     offer_id = None
+    payout_mode = "consigned"
     if mapped.click_token:
         tp = conn.execute(
-            "SELECT visitor_id, partner_id, offer_id FROM core.touchpoints "
+            "SELECT visitor_id, partner_id, offer_id, payout_mode FROM core.touchpoints "
             "WHERE click_token=%s ORDER BY occurred_at DESC LIMIT 1",
             (mapped.click_token,)).fetchone()
         if tp:
             visitor_id = tp["visitor_id"]
             partner_id = tp["partner_id"]
             offer_id = tp["offer_id"]
+            payout_mode = tp["payout_mode"] or "consigned"
         else:
             _log(conn, network_code=src["network_code"], source_ip=source_ip, raw=raw,
                  mapped=mapped, outcome="unmatched_click",
@@ -150,21 +166,16 @@ def _ingest(conn: Connection, *, src: dict, mapped: pb.MappedPayload, raw: dict,
         # 토큰 없이 주문번호만 온 경우 — 적재는 하되 귀속은 불가(수동 매칭 대상)
         visitor_id = f"unmatched:{mapped.order_ref}"
 
-    commission = mapped.commission_amount
-    # 원화 환산: 통화가 KRW 면 그대로, 아니면 최신 환율로(없으면 NULL → 정산 제외)
-    commission_krw = commission if mapped.currency == "KRW" else _to_krw(
-        conn, commission, mapped.currency)
-
     status = mapped.status or src.get("default_status") or "pending"
     row = conn.execute(
         "INSERT INTO core.conversions (visitor_id, network_id, offer_id, order_ref, "
         "gross_amount, currency, commission_amount, commission_krw, status, click_token, "
-        "source_mode, raw, approved_at) "
-        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s) RETURNING id",
+        "source_mode, raw, approved_at, payout_mode) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s) RETURNING id",
         (visitor_id, network_id, offer_id, mapped.order_ref, mapped.gross_amount,
          mapped.currency, commission, commission_krw, status, mapped.click_token, mode,
          json.dumps(raw, ensure_ascii=False, default=str),
-         datetime.now(UTC) if status == "approved" else None)).fetchone()
+         datetime.now(UTC) if status == "approved" else None, payout_mode)).fetchone()
 
     _log(conn, network_code=src["network_code"], source_ip=source_ip, raw=raw, mapped=mapped,
          outcome="accepted", conversion_id=row["id"])
@@ -197,7 +208,7 @@ def import_rows(conn: Connection, *, network_code: str,
     if not src:
         raise ValueError(f"등록되지 않은 전환 원천: {network_code}")
 
-    tally = {"accepted": 0, "duplicate": 0, "unmatched_click": 0, "invalid_payload": 0}
+    tally = {"accepted": 0, "updated": 0, "duplicate": 0, "unmatched_click": 0, "invalid_payload": 0}
     for raw in rows:
         mapped = pb.map_payload(raw, src.get("param_map"))
         if not mapped.order_ref and not mapped.click_token:
