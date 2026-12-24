@@ -44,7 +44,7 @@ function BuildDialog({ b, points, basket, onClose, onBuild, onPlans }: {
         <button type="button" className="auth-x" onClick={onClose} aria-label="닫기">×</button>
         <h2 id="build-title">{k.label} 페이지 생성</h2>
         <p>{k.line}. 이름과 진열은 나중에 바꿀 수 있습니다.</p>
-        <label>가게 이름<input required autoFocus maxLength={60} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="예: 민지네 주방용품" /></label>
+        <label>페이지 이름<input required autoFocus maxLength={60} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="예: 민지네 주방용품" /></label>
         <label>진열할 상품<select value={pick} onChange={(e) => setSet(e.target.value)}>
           <option value="all">나라와 종류를 가리지 않고 전부</option>
           {basket.length > 0 && <option value="basket">담아 둔 상품 {basket.length}개</option>}
@@ -124,7 +124,7 @@ export function MemberDashboard({ onLogout }: { onLogout: () => void }) {
   useEffect(() => {
     memberApi.connectable().then((c) => { const ok = c.filter((x) => x.supported).sort((a, b) => b.products - a.products); setNets(ok); setAffNet((v) => v || ok[0]?.network_code || ""); }).catch(() => {});
   }, []);
-  // 체험하다 "페이지 생성"를 누르고 온 경우: 그 가게 창을 바로 연다
+  // 체험하다 "페이지 생성"을 누르고 온 경우: 그 가게 창을 바로 연다
   const wanted = useRef(new URLSearchParams(location.search).get("build"));
   useEffect(() => {
     const b = me && builders.find((x) => x.kind === wanted.current);
@@ -153,9 +153,9 @@ export function MemberDashboard({ onLogout }: { onLogout: () => void }) {
       const r = await memberApi.claim({ template_code: b.code, title: p.title, filter: p.filter, config: p.color ? { primary_color: p.color } : {} });
       if (p.usedBasket) { clearBasket(); setBasket([]); }
       clearDraft(); setBuilding(null);
-      setNote({ text: `"${p.title}" 가게를 세웠습니다. ${r.points_spent.toLocaleString("ko-KR")}포인트를 썼습니다.`, href: `/site/${encodeURIComponent(r.slug)}` });
+      setNote({ text: `"${p.title}" 페이지를 만들었습니다. ${r.points_spent.toLocaleString("ko-KR")}포인트를 썼습니다.`, href: `/site/${encodeURIComponent(r.slug)}` });
       reload(); go("top");
-    } catch (x) { setBuilding(null); setNote({ text: `가게를 세우지 못했습니다. ${why(x)}`, bad: true }); }
+    } catch (x) { setBuilding(null); setNote({ text: `페이지를 만들지 못했습니다. ${why(x)}`, bad: true }); }
   };
 
   const subscribe = async (code: string) => {
@@ -183,7 +183,7 @@ export function MemberDashboard({ onLogout }: { onLogout: () => void }) {
   const steps = [
     { done: accounts.length > 0, t: "제휴코드 연결", d: "수수료를 받을 내 코드를 등록합니다", id: "code" },
     { done: list.length > 0, t: "페이지 생성", d: "13가지 중 하나를 고릅니다", id: "build" },
-    { done: visits > 0, t: "주소 알리기", d: "SNS나 블로그에 가게 주소를 올립니다", id: "shops" },
+    { done: visits > 0, t: "주소 알리기", d: "SNS나 블로그에 페이지 주소를 올립니다", id: "shops" },
   ];
   const next = steps.findIndex((s) => !s.done);
 
@@ -202,14 +202,14 @@ export function MemberDashboard({ onLogout }: { onLogout: () => void }) {
         {note && (
           <div className={`note ${note.bad ? "note-bad" : ""}`} role="status">
             <span>{note.text}</span>
-            {note.href && <a href={note.href} target="_blank" rel="noreferrer">가게 열어 보기</a>}
+            {note.href && <a href={note.href} target="_blank" rel="noreferrer">페이지 열어 보기</a>}
             <button onClick={() => setNote(null)} aria-label="알림 닫기">×</button>
           </div>
         )}
 
         <section className="dash-hi">
           <div>
-            <h1>{me?.display_name ?? me?.email ?? ""}{me ? "님, " : ""}{next < 0 ? "가게가 잘 돌아가고 있습니다." : next === 0 ? "먼저 제휴코드를 연결하세요." : next === 1 ? "첫 가게를 세울 차례입니다." : "이제 가게 주소를 알려 보세요."}</h1>
+            <h1>{me?.display_name ?? me?.email ?? ""}{me ? "님, " : ""}{next < 0 ? "페이지가 잘 운영되고 있습니다." : next === 0 ? "먼저 제휴코드를 연결하세요." : next === 1 ? "첫 페이지를 만들 차례입니다." : "이제 페이지 주소를 알려 보세요."}</h1>
             <ol>
               {steps.map((s, i) => (
                 <li key={s.id} className={s.done ? "done" : i === next ? "now" : ""}>
@@ -230,8 +230,8 @@ export function MemberDashboard({ onLogout }: { onLogout: () => void }) {
         {basket.length > 0 && (
           <section className="dash-basket">
             <div className="dash-thumbs">{basket.slice(0, 5).map((i) => <img key={i.id} src={thumb(i.thumbnail_url)} onError={onImgError} alt="" />)}</div>
-            <p><b>담아 둔 상품 {basket.length}개</b>가게를 세울 때 이 상품들로 바로 진열할 수 있습니다.</p>
-            <button className="btn btn-ink" onClick={() => go("build")}>가게 고르기</button>
+            <p><b>담아 둔 상품 {basket.length}개</b>페이지를 만들 때 이 상품들로 바로 진열할 수 있습니다.</p>
+            <button className="btn btn-ink" onClick={() => go("build")}>페이지 고르기</button>
             <button className="link" onClick={() => { clearBasket(); setBasket([]); }}>모두 비우기</button>
           </section>
         )}
@@ -239,7 +239,7 @@ export function MemberDashboard({ onLogout }: { onLogout: () => void }) {
         <section className="dash-sec" id="shops">
           <div className="dash-sechead"><h2>내 광고 페이지</h2>{list.length > 0 && <p>{list.length}개 운영 중, 지금까지 {visits.toLocaleString("ko-KR")}번 방문했습니다.</p>}</div>
           {sites && list.length === 0 && (
-            <div className="dash-empty"><p>아직 세운 가게가 없습니다. 체험은 언제든 할 수 있습니다.</p><button className="btn btn-ink" onClick={() => go("build")}>첫 페이지 생성</button></div>
+            <div className="dash-empty"><p>아직 만든 페이지가 없습니다. 체험은 언제든 할 수 있습니다.</p><button className="btn btn-ink" onClick={() => go("build")}>첫 페이지 생성</button></div>
           )}
           <ul className="myshops">
             {list.map((s) => {
@@ -253,7 +253,7 @@ export function MemberDashboard({ onLogout }: { onLogout: () => void }) {
                     <dl><div><dt>방문</dt><dd>{s.views.toLocaleString("ko-KR")}</dd></div><div><dt>클릭</dt><dd>{s.clicks.toLocaleString("ko-KR")}</dd></div></dl>
                     <div className="myshop-act">
                       <button className="btn btn-line" onClick={() => setEditingId(s.id)}>꾸미기</button>
-                      <button className="btn btn-line" onClick={() => copy(location.origin + url, "가게 주소")}>주소 복사</button>
+                      <button className="btn btn-line" onClick={() => copy(location.origin + url, "페이지 주소")}>주소 복사</button>
                       <button className="btn btn-line" onClick={() => setExportingId(s.id)}>코드 내려받기</button>
                     </div>
                   </div>
@@ -308,9 +308,9 @@ export function MemberDashboard({ onLogout }: { onLogout: () => void }) {
         </div>
 
         <section className="dash-sec" id="plans">
-          <div className="dash-sechead"><h2>구독</h2><p>포인트로 가게를 세웁니다. 등급이 높을수록 더 많이 받습니다.</p></div>
+          <div className="dash-sechead"><h2>구독</h2><p>포인트로 페이지를 만듭니다. 등급이 높을수록 더 많이 받습니다.</p></div>
           <Plans current={me?.plan} onPick={subscribe} cta="구독 신청" />
-          {me?.period_end && <p className="plan-end">{new Date(me.period_end).toLocaleDateString("ko-KR")}까지 이용할 수 있습니다. 기간이 끝나도 세운 가게는 계속 열려 있습니다.</p>}
+          {me?.period_end && <p className="plan-end">{new Date(me.period_end).toLocaleDateString("ko-KR")}까지 이용할 수 있습니다. 기간이 끝나도 만든 페이지는 계속 열려 있습니다.</p>}
         </section>
 
         <section className="dash-sec">

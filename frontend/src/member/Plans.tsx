@@ -18,7 +18,7 @@ export function Plans({ current, onPick, cta }: { current?: string; onPick: (cod
           <div className={`plan ${on ? "plan-on" : ""}`} key={p.code}>
             <h3>{p.display_name}</h3>
             <p className="plan-price">${Number(p.price_monthly_usd).toLocaleString("en-US")}<span>/월</span></p>
-            <p className="plan-means">매달 {p.monthly_points.toLocaleString("ko-KR")}포인트. 쇼핑형 가게 {n.toLocaleString("ko-KR")}채까지 세울 수 있습니다.</p>
+            <p className="plan-means">매달 {p.monthly_points.toLocaleString("ko-KR")}포인트. 쇼핑형 페이지 {n.toLocaleString("ko-KR")}개까지 만들 수 있습니다.</p>
             <dl>
               <div><dt>사이트</dt><dd>{sites === Infinity ? "제한 없음" : `${sites}개`}</dd></div>
               <div><dt>제휴 네트워크</dt><dd>{e.networks === "*" ? "전체" : `${e.networks}개`}</dd></div>

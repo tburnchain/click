@@ -8,7 +8,7 @@ export function ProductPage({ id }: { id: number }) {
   const [d, setD] = useState<ProductDetail | null>(null), [bad, setBad] = useState(false), [name, setName] = useState("");
   useEffect(() => { product(id).then((r) => { setD(r); setName(r.store); document.title = `${nameOf(r)} · ${r.store}`; }).catch(() => setBad(true)); }, [id, product]);
   useEffect(() => { if (preview) load("score").then((s) => setName(s.title)).catch(() => {}); }, [preview, load]);
-  if (bad) return <div className="pub-empty"><p>지금은 진열하지 않는 상품입니다.</p><a className="btn btn-line" href={base}>가게로 돌아가기</a></div>;
+  if (bad) return <div className="pub-empty"><p>지금은 진열하지 않는 상품입니다.</p><a className="btn btn-line" href={base}>페이지로 돌아가기</a></div>;
   if (!d) return <div className="pub-empty">불러오는 중…</div>;
 
   const rows: [string, string][] = [["판매처", d.is_example ? "예시 상품이라 판매처가 없습니다" : d.network]];
@@ -54,7 +54,7 @@ function LinkTrial({ d }: { d: ProductDetail }) {
     return () => { dead = true; clearTimeout(t); };
   }, [code, d.id, product]);
 
-  if (d.is_example) return <p className="pd-trial">화면을 보여 드리려고 놓은 예시 상품입니다. 가게를 세우면 판매처가 연결된 상품만 진열됩니다.</p>;
+  if (d.is_example) return <p className="pd-trial">화면을 보여 드리려고 놓은 예시 상품입니다. 페이지를 만들면 판매처가 연결된 상품만 진열됩니다.</p>;
   if (!net?.supported || !d.buy_url) return null;
   const url = r?.ok ? r.url : d.buy_url, i = r?.ok ? url.indexOf(r.code) : -1;
   return (

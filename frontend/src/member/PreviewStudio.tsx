@@ -17,7 +17,7 @@ export function PreviewStudio({ kind: first }: { kind: string }) {
   useEffect(() => { memberApi.preview(kind, "score", set).then(setInfo).catch(() => {}); }, [kind, set]);
   useEffect(() => { saveDraft({ kind, title, color, set }); }, [kind, title, color, set]);
   useEffect(() => {
-    document.title = `${k.label} 가게 체험 · TBURN.CLICK`;
+    document.title = `${k.label} 페이지 체험 · TBURN.CLICK`;
     if (location.pathname !== `/preview/${kind}`) history.replaceState(null, "", `/preview/${kind}`);
   }, [kind, k.label]);
 
@@ -27,18 +27,18 @@ export function PreviewStudio({ kind: first }: { kind: string }) {
     <div className="st">
       <header className="st-top">
         <a className="ld-brand" href="/"><Mark size={24} /><span>TBURN.CLICK</span></a>
-        <p>가게 체험 중 <span>가입하지 않아도 됩니다</span></p>
+        <p>페이지 체험 중 <span>가입하지 않아도 됩니다</span></p>
         <div className="st-device" role="group" aria-label="화면 크기">
           <button aria-pressed={!phone} onClick={() => setPhone(false)}>PC</button><button aria-pressed={phone} onClick={() => setPhone(true)}>휴대폰</button>
         </div>
-        <button className="st-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "가게 보기" : "꾸며 보기"}</button>
+        <button className="st-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "페이지 보기" : "꾸며 보기"}</button>
         <a className="btn btn-amber" href={start}>페이지 생성</a>
       </header>
-      <aside className={`st-side ${open ? "st-open" : ""}`} aria-label="가게 꾸미기">
-        <div className="st-kinds" role="group" aria-label="가게 종류">
+      <aside className={`st-side ${open ? "st-open" : ""}`} aria-label="페이지 꾸미기">
+        <div className="st-kinds" role="group" aria-label="페이지 종류">
           {KIND_ORDER.map((x) => <button key={x} aria-pressed={x === kind} onClick={() => setKind(x)}><img src={kindOf(x).img} alt="" />{kindOf(x).label}</button>)}
         </div>
-        <label>가게 이름<input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={40} placeholder="내 광고 페이지" /></label>
+        <label>페이지 이름<input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={40} placeholder="내 광고 페이지" /></label>
         <div className="st-field" role="group" aria-label="대표 색">대표 색
           <div className="st-colors">
             {COLORS.map((c) => <button key={c} style={{ background: c }} aria-label={`색 ${c}`} aria-pressed={color === c} onClick={() => setColor(color === c ? "" : c)} />)}
@@ -50,12 +50,12 @@ export function PreviewStudio({ kind: first }: { kind: string }) {
         )}
         <div className="st-sum">
           <p>{k.line}.</p>
-          <p>세우는 데 <b>{(info?.point_cost ?? k.cost).toLocaleString("ko-KR")}포인트</b>가 듭니다. 지금 바꾼 이름과 색은 가입한 뒤에도 그대로 이어집니다.</p>
+          <p>만드는 데 <b>{(info?.point_cost ?? k.cost).toLocaleString("ko-KR")}포인트</b>가 듭니다. 지금 바꾼 이름과 색은 가입한 뒤에도 그대로 이어집니다.</p>
           <p>상품을 누르면 내 제휴코드를 넣어 볼 수 있습니다.</p>
         </div>
       </aside>
       <main className={`st-stage ${phone ? "st-phone" : ""}`}>
-        <iframe key={kind} src={src} title={`${k.label} 가게 체험 화면`} />
+        <iframe key={kind} src={src} title={`${k.label} 페이지 체험 화면`} />
       </main>
     </div>
   );

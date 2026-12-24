@@ -58,7 +58,7 @@ export function SitePage({ path }: { path: string }) {
   }, [env, productId]);
 
   if (productId != null) return <StoreProvider value={env}><ProductPage id={productId} /></StoreProvider>;
-  if (bad) return <div className="pub-empty"><p>없거나 문을 닫은 가게입니다.</p><a className="btn btn-line" href="/">TBURN.CLICK으로 가기</a></div>;
+  if (bad) return <div className="pub-empty"><p>없거나 닫힌 페이지입니다.</p><a className="btn btn-line" href="/">TBURN.CLICK으로 가기</a></div>;
   if (!data) return <div className="pub-empty">불러오는 중…</div>;
   return <StoreProvider value={env}><Template data={data} /></StoreProvider>;
 }

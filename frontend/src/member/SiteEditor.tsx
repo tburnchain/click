@@ -102,13 +102,13 @@ export function SiteEditor({ siteId, onClose, onSaved }: {
       <div className="drawer-scrim" onClick={onClose} />
       <div className="editor">
         <div className="editor-head">
-          <div><h2>가게 꾸미기, {site.builder_name}</h2><span className="muted">/site/{site.slug}</span></div>
+          <div><h2>페이지 꾸미기, {site.builder_name}</h2><span className="muted">/site/{site.slug}</span></div>
           <button className="drawer-x" onClick={onClose} aria-label="닫기">✕</button>
         </div>
 
         <div className="editor-body">
           <div className="editor-form">
-            <label>가게 이름</label>
+            <label>페이지 이름</label>
             <input value={title} onChange={(e) => setTitle(e.target.value)} />
 
             <div className="editor-row2">
@@ -175,7 +175,7 @@ export function SiteEditor({ siteId, onClose, onSaved }: {
             <div className="gads-fields">
               <input value={adsenseClient} onChange={(e) => setAdsenseClient(e.target.value)} placeholder="게시자 ID (ca-pub-XXXXXXXXXXXXXXXX)" />
               <input value={adsenseSlot} onChange={(e) => setAdsenseSlot(e.target.value)} placeholder="광고 슬롯 ID (선택)" />
-              <div className="editor-hint2">구글광고 전용 가게의 광고 자리에 나옵니다. 애드센스에서 승인받은 도메인에서만 실제 광고가 보입니다.</div>
+              <div className="editor-hint2">구글광고 전용 페이지의 광고 자리에 나옵니다. 애드센스에서 승인받은 도메인에서만 실제 광고가 보입니다.</div>
             </div>
 
             {msg && <div className="editor-msg">{msg}</div>}

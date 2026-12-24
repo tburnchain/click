@@ -41,8 +41,8 @@ export function AuthModal({ initialMode = "signup", refCode, onClose, onAuthed }
       <form onSubmit={submit}>
         <button type="button" className="auth-x" onClick={onClose} aria-label="닫기">×</button>
         <h2 id="auth-title">{join ? "무료로 가입하기" : "다시 오셨네요"}</h2>
-        <p>{join ? "카드 등록 없이 가입합니다. 구독은 가게를 세울 때 고르면 됩니다." : "가입한 이메일로 로그인하세요."}</p>
-        {trial && <p className="auth-refnote">체험하던 {kindOf(trial).label} 가게{draft.title ? ` "${draft.title}"` : ""}가 그대로 이어집니다.</p>}
+        <p>{join ? "카드 등록 없이 가입합니다. 구독은 페이지를 만들 때 고르면 됩니다." : "가입한 이메일로 로그인하세요."}</p>
+        {trial && <p className="auth-refnote">체험하던 {kindOf(trial).label} 페이지{draft.title ? ` "${draft.title}"` : ""}가 그대로 이어집니다.</p>}
         {join && refCode && <p className="auth-refnote">추천코드 <b>{refCode}</b>로 가입합니다.</p>}
         {join && <label>이름 또는 상호 (선택)<input value={name} onChange={(e) => setName(e.target.value)} autoComplete="organization" /></label>}
         <label>이메일<input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></label>

@@ -165,8 +165,8 @@ export function RankStore({ data }: P) {
       <header className="rk-head"><div className="s-wrap"><a className="s-name" href={base}>{data.title}</a>
         <h1>{headline(data, `먼저 볼 상품 ${items.length}가지`)}</h1><p>{subline(data, "무엇부터 볼지 순서를 매겼습니다.")}</p></div></header>
       <main className="s-wrap s-main">
-        <div className="s-bar"><h2>{by === "rate" ? "평점 높은 순서" : "가게 추천 순서"}</h2>
-          {rated && <label className="s-sort">기준 <select value={by} onChange={(e) => setBy(e.target.value as "pick" | "rate")}><option value="pick">가게 추천</option><option value="rate">구매자 평점</option></select></label>}</div>
+        <div className="s-bar"><h2>{by === "rate" ? "평점 높은 순서" : "추천 순서"}</h2>
+          {rated && <label className="s-sort">기준 <select value={by} onChange={(e) => setBy(e.target.value as "pick" | "rate")}><option value="pick">추천순</option><option value="rate">구매자 평점</option></select></label>}</div>
         {items.length ? <ol className="rk-list">{items.map(row)}</ol> : <Empty />}
       </main>
     </Shell>

@@ -64,7 +64,7 @@ export function Shell({ kind, data, children }: { kind: string; data: ShellData;
           <b><a href={base}>{data.title}</a>{biz && biz !== data.title ? ` · ${biz}` : ""}</b>
           {intro && <p>{intro}</p>}
           <p>상품 링크는 제휴 링크이며, 구매하면 운영자가 수수료를 받을 수 있습니다. 주문·배송·환불은 판매처에서 처리합니다.</p>
-          <a className="s-made" target="_top" href={`/${data.owner_ref ? `?ref=${encodeURIComponent(data.owner_ref)}` : ""}`}>TBURN.CLICK으로 만든 가게입니다</a>
+          <a className="s-made" target="_top" href={`/${data.owner_ref ? `?ref=${encodeURIComponent(data.owner_ref)}` : ""}`}>TBURN.CLICK으로 만든 페이지입니다</a>
         </div>
       </footer>
     </div>

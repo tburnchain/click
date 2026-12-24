@@ -49,7 +49,7 @@ export function LandingProducts({ onRequireLogin }: { onRequireLogin: () => void
       <div className="wrap">
         <div className="goods-head">
           <h2>지금 진열할 수 있는 상품</h2>
-          <p>마음에 드는 상품을 담아 두면, 가입할 때 그 상품들로 첫 가게를 만들 수 있습니다.</p>
+          <p>마음에 드는 상품을 담아 두면, 가입할 때 그 상품들로 첫 페이지를 만들 수 있습니다.</p>
         </div>
         <div className="goods-bar">
           <div className="goods-tabs" role="group" aria-label="상품 종류">
@@ -88,7 +88,7 @@ export function LandingProducts({ onRequireLogin }: { onRequireLogin: () => void
       {picked > 0 && (
         <div className="tray" role="status">
           <span>담은 상품 <b>{picked}개</b></span>
-          <button className="btn btn-amber" onClick={onRequireLogin}>이 상품으로 가게 만들기</button>
+          <button className="btn btn-amber" onClick={onRequireLogin}>이 상품으로 페이지 만들기</button>
         </div>
       )}
     </section>

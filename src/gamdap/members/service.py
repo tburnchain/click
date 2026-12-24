@@ -254,7 +254,7 @@ def claim_builder(conn: Connection, tenant_id: int, template_code: str, title: s
     cur = conn.execute("SELECT count(*) AS c FROM core.member_sites WHERE tenant_id=%s",
                        (tenant_id,)).fetchone()["c"]
     if _over_limit(max_sites, int(cur)):
-        raise BuilderError(f"지금 등급에서는 가게를 {max_sites}곳까지 세울 수 있습니다")
+        raise BuilderError(f"지금 등급에서는 페이지를 {max_sites}개까지 만들 수 있습니다")
 
     # 제휴 계정 바인딩(선택)
     aff_id = None
@@ -267,7 +267,7 @@ def claim_builder(conn: Connection, tenant_id: int, template_code: str, title: s
 
     title = (title or "").strip()[:80]
     if not title:
-        raise BuilderError("가게 이름을 적어 주세요")
+        raise BuilderError("페이지 이름을 적어 주세요")
     # 포인트 차감(부족 시 InsufficientPoints)
     new_balance = points.spend(conn, tenant_id, int(tpl["point_cost"]),
                                reason="builder_claim", ref=template_code)

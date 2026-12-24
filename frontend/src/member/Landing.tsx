@@ -39,14 +39,14 @@ export function Landing({ onAuthed }: { onAuthed: () => void }) {
         <nav className="ld-nav" aria-label="주 메뉴">
           <a className="ld-brand" href="/"><Mark size={30} />TBURN.CLICK</a>
           <div className="ld-links">
-            <a href="#shops">가게 고르기</a><a href="#how">링크 원리</a><a href="#goods">상품</a><a href="#plans">요금</a>
+            <a href="#shops">페이지 고르기</a><a href="#how">링크 원리</a><a href="#goods">상품</a><a href="#plans">요금</a>
           </div>
           <button className="ld-login" onClick={() => open("login")}>로그인</button>
         </nav>
         <div className="ld-copy">
-          <h1>가게만 고르세요.<br />상품은 이미<br />들어와 있습니다.</h1>
+          <h1>페이지만 고르세요.<br />상품은 이미<br />들어와 있습니다.</h1>
           <p>
-            {KIND_ORDER.length}가지 가게 중 하나를 세우면 {total ? `제휴상품 ${total.toLocaleString("ko-KR")}개가` : "제휴상품이"} 바로 진열되고,
+            {KIND_ORDER.length}가지 페이지 중 하나를 만들면 {total ? `제휴상품 ${total.toLocaleString("ko-KR")}개가` : "제휴상품이"} 바로 진열되고,
             연결한 네트워크의 링크에는 내 제휴코드가 붙습니다. 먼저 들어가서 둘러보세요.
           </p>
           <div className="ld-act">
@@ -62,7 +62,7 @@ export function Landing({ onAuthed }: { onAuthed: () => void }) {
         <LandingProducts onRequireLogin={signup} />
         <section className="ld-plans" id="plans">
           <div className="wrap">
-            <h2>가입은 무료, 가게를 세울 때 구독하세요</h2>
+            <h2>가입은 무료, 페이지를 만들 때 구독하세요</h2>
             <Plans onPick={signup} cta="가입하고 고르기" />
           </div>
         </section>

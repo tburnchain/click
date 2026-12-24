@@ -19,7 +19,7 @@ def preview_site(kind: str, sort: str = "score",
     with transaction() as conn:
         data = preview.render_preview(conn, kind, sort=sort, product_set=products)
     if data is None:
-        raise HTTPException(404, "없는 가게 종류입니다")
+        raise HTTPException(404, "없는 페이지 종류입니다")
     return data
 
 

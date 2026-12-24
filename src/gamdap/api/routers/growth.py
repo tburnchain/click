@@ -130,7 +130,7 @@ def track_click(body: TrackClickIn, request: Request) -> dict:
             site = conn.execute("SELECT tenant_id FROM core.member_sites WHERE id=%s",
                                 (body.site_id,)).fetchone()
             if not site:
-                raise HTTPException(404, "없는 가게입니다")
+                raise HTTPException(404, "없는 페이지입니다")
             partner_id = gs.ensure_partner(conn, site["tenant_id"])
         tid = gs.record_touchpoint(
             conn, visitor_id=body.visitor_id, partner_id=partner_id,
